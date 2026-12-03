@@ -1,0 +1,825 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TG-DTA グラフメーカー</title>
+<style>
+/* VOICE: 研究室の実験ノート横の道具。静かで正確、論文図にそのまま使える
+   IDEA: 熱分析装置の解析ソフト画面。左に条件、右に大きな図
+   PICTURE: TG・DTA を上下に並べた論文体裁のグラフ（白地・黒枠・内向き目盛）
+   COLOUR and TYPE: 白黒のみ。黒い帯、白いパネル、灰色の罫線。Times New Roman + MS Pゴシック
+   LAYOUT: 帯 → [条件 | 図] → 試料表・解析結果。600px 以下は縦積み */
+:root{color-scheme:light dark;--bg:light-dark(#f2f2f2,#0d0d0d);--ink:light-dark(#000,#eee);--sub:light-dark(#555,#aaa);--pan:light-dark(#fff,#1a1a1a);--line:light-dark(#ccc,#3a3a3a);--blue:light-dark(#000,#eee);--bink:light-dark(#fff,#000);--mag:light-dark(#000,#fff);--in:light-dark(#fafafa,#111)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Times New Roman","MS PGothic","ＭＳ Ｐゴシック","Hiragino Sans","Noto Sans JP",serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,36px) max(4vw,16px)}
+header.band{background:#000;color:#fff;display:flex;flex-wrap:wrap;gap:8px 24px;align-items:end;justify-content:space-between}
+h1{margin:0;font-size:clamp(28px,4vw,40px);line-height:1.05;font-weight:700}
+
+.wrap{display:grid;grid-template-columns:300px minmax(0,1fr);gap:20px;align-items:stretch;padding:20px max(4vw,16px);max-width:1500px;margin:auto}
+.pan{background:var(--pan);border:1px solid var(--line);border-radius:10px;padding:16px}
+aside .pan+ .pan{margin-top:14px}
+aside{display:flex;flex-direction:column}aside .set{flex:1}
+.drop{padding:12px!important}
+.stabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:-4px 0 12px}
+.stabs button{background:transparent;color:var(--ink);border:1px solid var(--line);padding:6px 4px;min-height:36px;font-size:15px}
+.stabs button[aria-selected=true]{background:var(--blue);color:var(--bink);border-color:var(--blue)}
+.lab label{display:block;font-size:13px;color:var(--sub)}.lab input{display:block}
+h2{font-size:18px;margin:0 0 10px}
+h3{font-size:14px;margin:14px 0 6px;color:var(--sub);font-weight:700}
+label.row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:6px 0;font-size:15px}
+label.chk{display:flex;align-items:center;gap:8px;margin:6px 0;font-size:15px;min-height:32px}
+input,select,button{font:inherit;font-size:16px;color:var(--ink)}
+input[type=text],select{background:var(--in);border:1px solid var(--line);border-radius:6px;padding:6px 8px;min-height:38px}
+input[inputmode=decimal]{width:96px;text-align:right}
+.lab input{width:100%;margin:2px 0 8px}
+input:focus-visible,select:focus-visible,button:focus-visible,.drop:focus-within{outline:2px solid var(--mag);outline-offset:2px}
+input[type=checkbox]{width:20px;height:20px;accent-color:#000}
+.seg{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg label{text-align:center;padding:8px;cursor:pointer;font-size:15px}
+.seg input{position:absolute;opacity:0}
+.seg label:has(input:checked){background:var(--blue);color:var(--bink)}
+.modes{display:flex;gap:10px;flex-wrap:wrap}
+.modes button{white-space:normal;display:flex;flex-direction:column;align-items:flex-start;gap:2px;background:transparent;border:2px solid #888;color:#fff;padding:10px 22px;min-width:150px;border-radius:10px;text-align:left}
+.modes button b{font-size:19px}
+.modes button[aria-pressed=true]{background:#fff;color:#000;border-color:#fff}
+.modes .inst{border-style:dashed;justify-content:center;align-items:center;font-size:15px}.modes .inst[hidden]{display:none}
+@media(max-width:600px){.modes{width:100%}.modes button{flex:1;min-width:0}}
+body:not(.vall) #allonly,body:not(.vall) .allonly{display:none}body.vall .tpdonly{display:none}
+#allonly input{width:100%;margin:2px 0 8px}
+.row{display:flex;justify-content:space-between;gap:10px;font-size:15px}
+.yrbox{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,1fr);gap:4px 6px;align-items:center;margin:4px 0 10px;font-size:14px}
+.yrbox b{font-size:12px;color:var(--sub);font-weight:400}.yrbox input{width:100%!important;min-height:34px;padding:4px 6px}
+.ybox{display:flex;flex-direction:column;gap:2px;align-items:flex-start}.ybox label{display:flex;gap:8px;align-items:center;min-height:30px;font-size:15px}
+.drop{display:block;border:2px dashed var(--line);border-radius:10px;padding:18px 12px;text-align:center;cursor:pointer;background:var(--in)}
+.drop.on{border-color:var(--mag)}
+.drop b{display:block;font-size:17px}.drop small{color:var(--sub)}
+.drop input{position:absolute;width:1px;height:1px;opacity:0}
+button{background:var(--blue);color:var(--bink);border:0;border-radius:8px;padding:8px 14px;min-height:40px;cursor:pointer;white-space:nowrap}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+button:hover{opacity:.85}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.tools .sp{flex:1}
+.fig{position:relative;width:100%;aspect-ratio:var(--ar,4/3);max-height:78vh;background:#fff;border-radius:8px}
+#plot{position:absolute;inset:0}
+.note{font-size:13px;color:var(--sub);margin:8px 0 0}
+#msg{font-size:14px;color:var(--ink);min-height:1.4em;margin:6px 0 0}
+.full{grid-column:1/-1}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+th{font-size:13px;color:var(--sub);font-weight:700;white-space:nowrap}
+td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.hit{font-weight:700}
+td input[type=text]{width:100%;min-width:120px}
+td select{max-width:180px}
+input[type=color]{width:40px;height:36px;border:1px solid var(--line);border-radius:6px;padding:2px;background:var(--in)}
+.scroll{overflow-x:auto}
+.outl{font-size:13px;color:var(--sub);margin-left:6px}
+#toast{position:fixed;right:16px;bottom:16px;z-index:50;display:flex;flex-direction:column;gap:8px;max-width:min(92vw,420px)}
+.tst{background:#000;color:#fff;border-radius:10px;padding:12px 16px;box-shadow:0 6px 24px rgba(0,0,0,.25);font-size:15px;line-height:1.4;display:flex;gap:10px;align-items:flex-start}
+.tst b{display:block;font-size:16px}.tst .ic{flex:none;width:22px;height:22px;border-radius:50%;border:2px solid #fff;display:grid;place-items:center;font-size:13px;font-weight:700}
+.tst.err{background:#fff;color:#000;border:2px solid #000}.tst.err .ic{border-color:#000}
+.tst.busy .ic{border-style:dashed;animation:spin 1.2s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.tst.busy .ic{animation:none}}
+dialog{border:0;border-radius:10px;padding:16px;max-width:min(92vw,900px);background:var(--pan);color:var(--ink)}
+dialog img{max-width:100%;display:block;margin:10px 0;background:#fff}
+@media(max-width:900px){.wrap{grid-template-columns:minmax(0,1fr)}.fig{max-height:none}.wrap>section.pan:not(.full){order:-1}}@media(max-width:600px){.fig{aspect-ratio:auto;height:80vh;min-height:520px}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--sub);font-size:12px}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band">
+  <h1>TG-DTA グラフメーカー</h1>
+  <nav class="modes" aria-label="作る図">
+    <button type="button" data-view="tpd" aria-pressed="true"><b>CO<sub>2</sub>-TPD</b></button>
+    <button type="button" data-view="all" aria-pressed="false"><b>全体</b></button>
+    <button type="button" id="inst" class="inst" hidden></button>
+  </nav>
+</header>
+
+<div class="wrap">
+<aside>
+  <div class="pan">
+    <h2>データ読み込み</h2>
+    <label class="drop" id="drop"><b>ファイルをドロップ／クリック</b><small>複数まとめて選択可</small>
+      <input type="file" id="file" multiple accept=".csv,.txt,.tsv,.dat,.xlsx,.xls,.xlsm"></label>
+    <label class="row">文字コード <select id="enc"><option value="auto">自動判定</option><option value="utf-8">UTF-8</option><option value="shift_jis">Shift_JIS</option></select></label>
+    <p id="msg" role="status"></p>
+  </div>
+
+  <div class="pan set">
+    <div class="stabs" role="tablist" aria-label="設定">
+      <button type="button" data-t="disp" aria-selected="true">表示</button><button type="button" data-t="axis" aria-selected="false">軸</button><button type="button" data-t="proc" aria-selected="false">処理</button><button type="button" data-t="lab" aria-selected="false">ラベル</button>
+    </div>
+    <div class="tp" data-p="disp">
+      <div class="seg" role="radiogroup" aria-label="レイアウト">
+        <label><input type="radio" name="lay" value="stack" checked>上下に分割</label>
+        <label><input type="radio" name="lay" value="over">重ね（左右軸）</label>
+      </div>
+      <label class="row">配色 <select id="cmode"><option value="color">カラー</option><option value="mono">白黒</option></select></label>
+      <label class="row">マーカー <select id="mk"><option value="on">あり</option><option value="off">なし</option></select></label>
+      <label class="row">マーカー数 <input type="text" inputmode="decimal" id="mkn" value="20" min="2"></label>
+      <label class="row">文字サイズ <input type="text" inputmode="decimal" id="fs" value="16" min="8" max="30"></label>
+      <label class="chk"><input type="checkbox" id="chem" checked>化学式を自動で下付き（CO₂, Al₂O₃）</label>
+      <label class="chk"><input type="checkbox" id="grid">グリッド線</label>
+      <label class="chk"><input type="checkbox" id="exo" checked>発熱方向（Exo.）</label>
+    </div>
+    <div class="tp" data-p="axis" hidden>
+      <label class="row">横軸 <select id="xq"><option value="temp">温度</option><option value="time">時間</option></select></label>
+      <div class="row" style="align-items:flex-start;margin:6px 0">縦軸<div id="ybox" class="ybox"></div></div>
+      <input type="hidden" id="yv"><input type="hidden" id="yrng" value="{}">
+      <div id="yrbox" class="yrbox"></div>
+      <input type="hidden" id="xmin"><input type="hidden" id="xmax">
+      <label class="row">表示点数の上限 <input type="text" inputmode="decimal" id="maxpt" value="4000" min="200" step="500"></label>
+    </div>
+    <div class="tp" data-p="proc" hidden>
+      <h3>TG</h3>
+      <label class="row">縦軸 <select id="tgmode"><option value="pct0">残存率 %（開始 = 100）</option><option value="pctT">残存率 %（基準温度 = 100）</option><option value="zero0">変化量（開始 = 0）</option><option value="zeroT">変化量（基準温度 = 0）</option><option value="raw">生値</option></select></label>
+      <label class="row">基準温度 <input type="text" inputmode="decimal" id="tref" value="150"></label>
+      <h3>DTG</h3>
+      <label class="row">縦軸 <select id="dtgu"><option value="mol">CO₂ 脱離速度</option><option value="neg">−d(TG)/dX</option><option value="raw">d(TG)/dX</option></select></label>
+      <label class="row">平滑化（点） <input type="text" inputmode="decimal" id="gsm" value="15" min="1" step="2"></label>
+      <label class="row">差分幅（±点） <input type="text" inputmode="decimal" id="gk" value="10" min="1"></label>
+      <h3>DTA</h3>
+      <label class="row">平滑化（点） <input type="text" inputmode="decimal" id="dsm" value="1" min="1" step="2"></label>
+      <label class="row">試料間オフセット <input type="text" inputmode="decimal" id="doff" value="0" step="any"></label>
+      <label class="chk"><input type="checkbox" id="dinv">符号を反転</label>
+      <label class="chk"><input type="checkbox" id="dbase">ベースライン補正（両端を結ぶ直線）</label>
+    </div>
+    <div class="tp lab" data-p="lab" hidden>
+      <label>横軸<input type="text" id="lx" value="Temperature / °C"></label>
+      <label>TG<input type="text" id="ltg" value="Weight / %"></label>
+      <label>DTG<input type="text" id="ldtg" value="DTG / % °C<sup>−1</sup>"></label>
+      <label>DTA<input type="text" id="ldta" value="DTA / µV"></label>
+      <label>温度<input type="text" id="ltemp" value="Temperature / °C"></label>
+      <p class="note">&lt;sub&gt; &lt;sup&gt; で下付き・上付き</p>
+    </div>
+  </div>
+</aside>
+
+<section class="pan">
+  <div class="tools">
+    <h2 style="margin:0" id="vtitle">CO<sub>2</sub>-TPD の図（温度軸）</h2><span class="sp"></span>
+    <label class="row" style="margin:0">幅 <input type="text" inputmode="decimal" id="ew" value="800" step="50"></label>
+    <label class="row" style="margin:0">高さ <input type="text" inputmode="decimal" id="eh" value="600" step="50"></label>
+    <span class="outl">出力</span><button id="bxls" class="ex">Excel</button><button id="bpdf" class="ex">PDF</button><button id="bppt" class="ex">PowerPoint</button><button id="bcsv" class="ex ghost">CSV</button><button id="bpng" class="ex ghost">PNG</button><button id="bsvg" class="ex ghost">SVG</button>
+  </div>
+  <div class="fig"><div id="plot"></div></div>
+</section>
+
+<section class="pan full">
+  <div class="tools"><h2 style="margin:0">試料と列の割り当て</h2><span class="sp"></span><button class="ghost" id="bclear">全削除</button></div>
+  <div class="scroll"><table class="stack" id="tS">
+    <thead><tr><th>表示</th><th>色</th><th>試料名</th><th>区間</th><th>温度列</th><th>時間列</th><th>TG 列</th><th>DTA 列</th><th>試料重量 / mg</th><th>点数</th><th></th></tr></thead>
+    <tbody></tbody></table></div>
+</section>
+
+<section class="pan full tpdonly">
+  <div class="tools"><h2 style="margin:0">CO<sub>2</sub>-TPD 塩基量（mmol g-cat<sup>−1</sup>）</h2><span class="sp"></span>
+    <label class="row" style="margin:0">TPD 開始温度 <input type="text" inputmode="decimal" id="tst" value="30" step="any" aria-label="TPD 開始温度（最後の昇温でこの温度を超えた点から）"></label>
+    <label class="row" style="margin:0">弱｜中 <input type="text" inputmode="decimal" id="b1" value="200" aria-label="弱・中の境界温度"></label>
+    <label class="row" style="margin:0">中｜強 <input type="text" inputmode="decimal" id="b2" value="400" aria-label="中・強の境界温度"></label>
+    <label class="row" style="margin:0">上限 <input type="text" inputmode="decimal" id="bhi" placeholder="区間終了" aria-label="上限温度"></label>
+    <label class="row" style="margin:0">g-cat の基準 <select id="basis"><option value="w">試料重量（仕込み）</option><option value="pre">前処理後（最初の保持の終わり）</option><option value="end">TPD 終了時</option></select></label>
+    <button class="ghost" id="bcopyB">表をコピー</button></div>
+  <div class="scroll"><table class="stack" id="tB">
+    <thead><tr><th>試料名</th><th id="hW">弱</th><th id="hM">中</th><th id="hS">強</th><th>合計</th><th>基準質量 / mg</th><th>積算範囲 / ℃</th></tr></thead>
+    <tbody></tbody></table></div>
+</section>
+
+<section class="pan full tpdonly">
+  <div class="tools"><h2 style="margin:0">重量減少量・DTA ピーク</h2><span class="sp"></span>
+    <label class="row" style="margin:0">T<sub>1</sub> <input type="text" inputmode="decimal" id="t1" value="100"></label>
+    <label class="row" style="margin:0">T<sub>2</sub> <input type="text" inputmode="decimal" id="t2" value="800"></label>
+    <label class="row" style="margin:0">脱離種のモル質量 <input type="text" inputmode="decimal" id="mm" value="44.01" step="any" aria-label="モル質量 g/mol"></label>
+    <button class="ghost" id="bcopy">結果をコピー</button></div>
+  <div class="scroll"><table class="stack" id="tR">
+    <thead><tr><th>試料名</th><th>TG(T<sub>1</sub>)</th><th>TG(T<sub>2</sub>)</th><th>減少量 Δ</th><th>減少量 / mg</th><th>脱離量 / mmol g-cat<sup>−1</sup></th><th>DTG ピーク（温度）</th><th>DTA 最大（温度）</th><th>DTA 最小（温度）</th></tr></thead>
+    <tbody></tbody></table></div>
+</section>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<dialog id="dlg"><b id="dlgT">画像</b><p class="note">右クリック（長押し）で保存</p><img id="dlgI" alt="書き出した図"><button id="dlgC">閉じる</button></dialog>
+
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const COLORS_C=['#0072B2','#D55E00','#009E73','#CC79A7','#E69F00','#56B4E9','#000000','#8C564B']; // 色覚の違いに配慮した配色（Okabe–Ito ベース）
+const COLORS_M=['#000000','#555555','#888888','#000000','#555555','#888888','#000000','#555555'];
+let COLORS=COLORS_C;
+const SYM=['circle','square','triangle-up','diamond','circle-open','square-open','triangle-up-open','diamond-open'];
+const QCC={tg:'#0072B2',dtg:'#009E73',dta:'#D55E00',temp:'#555555'}; // 1 試料を重ねるときは量ごとに色分け
+const DASH=['solid','dash','dot','dashdot','longdash','longdashdot','solid','dash']; // 白黒でも区別できるよう試料ごとに線種を変える
+const FONT='"Times New Roman", "MS PGothic", "ＭＳ Ｐゴシック", serif';
+let S=[]; let isSample=true;
+
+/* ---------- parsing ---------- */
+const toNum=v=>{if(typeof v==='number')return isFinite(v)?v:NaN;const s=String(v??'').trim().replace(/^"|"$/g,'').replace(/[０-９．，]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)).replace(/[－ー−]/g,'-');if(s==='')return NaN;const n=Number(s);return isFinite(n)?n:NaN};
+function decode(buf,enc){
+  if(enc!=='auto')return new TextDecoder(enc).decode(buf);
+  try{return new TextDecoder('utf-8',{fatal:true}).decode(buf)}catch(e){return new TextDecoder('shift_jis').decode(buf)}
+}
+function textToRows(txt){
+  const lines=txt.replace(/^﻿/,'').split(/\r\n|\r|\n/);
+  const probe=lines.slice(0,200).join('\n');
+  const cnt=d=>(probe.match(new RegExp(d,'g'))||[]).length;
+  const tab=cnt('\t'),com=cnt(','),sem=cnt(';');
+  let sp;
+  if(tab>=com&&tab>=sem&&tab>0)sp=l=>l.split('\t');
+  else if(com>=sem&&com>0)sp=l=>l.split(',');
+  else if(sem>0)sp=l=>l.split(';');
+  else sp=l=>l.trim().split(/\s+/);
+  return lines.map(l=>sp(l).map(c=>c.trim().replace(/^"|"$/g,'')));
+}
+const numCount=r=>r.reduce((a,c)=>a+(isNaN(toNum(c))?0:1),0);
+const tag=r=>String(r?.[0]??'').trim();
+const SEGJ={HEATING:'昇温',COOLING:'降温',HOLD:'保持'};
+function parseTP(rows,name){ // 装置の ASCII 出力（TPASCII2：#GD 行がデータ）
+  const first=rows.findIndex(r=>tag(r)==='#GD');
+  const data=rows.filter(r=>tag(r)==='#GD');
+  let hdr=(rows[first-1]||[]).map(c=>String(c??'').trim());
+  const hdrOk=hdr.some(c=>c&&!c.startsWith('#'))&&numCount(hdr)<2;
+  if(hdr[0]==='')hdr=hdr.slice(1); // 見出し行が 1 列目を空けてデータ列に揃えている場合
+  let nc=0;data.slice(0,30).forEach(r=>{let n=r.length;while(n>1&&String(r[n-1]??'').trim()==='')n--;nc=Math.max(nc,n-1)});
+  const cols=Array.from({length:nc},(_,j)=>data.map(r=>toNum(r[j+1])));
+  const names=cols.map((_,j)=>hdrOk&&hdr[j]?hdr[j]:`列${j+1}`);
+  const s=mkSample(name,names,cols);
+  const mc=rows.find(r=>tag(r)==='#MC')||[];
+  s.w=toNum(mc[14]);
+  s.meta=[String(mc[4]??'').trim(),mc[5]?'基準 '+String(mc[5]).trim():'',mc[6]?'雰囲気 '+String(mc[6]).trim():''].filter(Boolean).join(' / ');
+  const T=s.cols[s.x]||[];const f1=v=>isFinite(v)?Math.round(v):'?';
+  s.segs=rows.filter(r=>tag(r)==='#HD').map((r,i)=>{const a=Math.max(0,toNum(r[2])|0),b=Math.min(data.length-1,toNum(r[3])|0),k=String(r[1]).trim();
+    return {a,b,label:`${i+1}. ${SEGJ[k]||k} ${f1(T[a])}→${f1(T[b])} ℃`,k}});
+  const lh=s.segs.map(g=>g.k).lastIndexOf('HEATING');s.seg=lh; // 既定は最後の昇温区間（TPD 本測定）
+  return s;
+}
+function rowsToSample(rows,name){
+  if(rows.some(r=>tag(r)==='#GD'))return parseTP(rows,name);
+  let st=-1;
+  for(let i=0;i<rows.length-3;i++){if(numCount(rows[i])>=2&&numCount(rows[i+1])>=2&&numCount(rows[i+2])>=2&&numCount(rows[i+3])>=2){st=i;break}}
+  if(st<0)throw new Error('数値データの行が見つからない');
+  let nc=0;for(let i=st;i<Math.min(rows.length,st+30);i++)nc=Math.max(nc,rows[i].length);
+  const heads=Array.from({length:nc},()=>[]);
+  let f0=0;
+  for(let i=st-1,k=0;i>=0&&k<2;i--){const r=rows[i];if(!r||r.every(c=>String(c).trim()===''))break;if(numCount(r)>=2)break;
+    const filled=r.filter(c=>String(c).trim()!=='').length;if(filled<2&&k===0&&nc>2)break;
+    if(k===0)f0=filled;else if(filled!==f0)break; // 2 行目は単位行（同じ列数）のときだけ結合
+    r.forEach((c,j)=>{if(j<nc&&String(c).trim()!=='')heads[j].unshift(String(c).trim())});k++}
+  const cols=Array.from({length:nc},()=>[]);
+  for(let i=st;i<rows.length;i++){const r=rows[i];if(numCount(r)<2){if(r.every(c=>String(c).trim()===''))continue;break}
+    for(let j=0;j<nc;j++)cols[j].push(toNum(r[j]))}
+  const names=heads.map((h,j)=>h.length?h.join(' '):`列${j+1}`);
+  return mkSample(name,names,cols);
+}
+function guess(names,cols){
+  const L=names.map(s=>s.toLowerCase());
+  const f=re=>L.findIndex(s=>re.test(s));
+  let dta=f(/dta|µv|μv|uv|熱流|dsc|heat/);
+  let tg=L.findIndex(s=>!/dtg|dta/.test(s)&&/(^|[^d])tg|weight|mass|重量|質量|mg|wt|%/.test(s));
+  let x=f(/temp|温度|℃|°c|deg/);
+  if(x<0){ // 単調増加で 20–1600 の範囲を持つ列を温度とみなす
+    x=cols.findIndex((c,j)=>{const v=c.filter(isFinite);return j!==tg&&j!==dta&&v.length>5&&v[0]<200&&v[v.length-1]>v[0]+50&&v[v.length-1]<1700})}
+  const free=()=>cols.findIndex((c,j)=>j!==x&&j!==tg&&j!==dta);
+  if(x<0)x=0;
+  if(tg<0||tg===x)tg=free();
+  if(dta<0||dta===x||dta===tg)dta=free();
+  const t=L.findIndex((v,j)=>j!==x&&/time|時間|\(min\)|\(s\)|sec|秒/.test(v));
+  return {x,tg,dta,t};
+}
+function mkSample(name,names,cols){
+  const g=guess(names,cols);
+  return {name:name.replace(/\.[^.]+$/,''),names,cols,...g,show:true,color:COLORS[S.length%COLORS.length],segs:[],seg:-1,w:NaN,meta:''};
+}
+async function readFile(f){
+  const buf=await f.arrayBuffer();
+  if(/\.xls[xm]?$/i.test(f.name)){
+    const wb=XLSX.read(buf,{type:'array'});const out=[];
+    for(const sn of wb.SheetNames){const aoa=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,raw:true,defval:''});
+      try{out.push(rowsToSample(aoa,wb.SheetNames.length>1?`${f.name.replace(/\.[^.]+$/,'')}_${sn}`:f.name))}catch(e){}}
+    if(!out.length)throw new Error('どのシートにも数値データが見つからない');
+    return out;
+  }
+  return [rowsToSample(textToRows(decode(buf,$('enc').value)),f.name)];
+}
+async function addFiles(list){
+  const fs=[...list];if(!fs.length)return;
+  if(isSample){S=[];isSample=false}
+  const errs=[];let n=0;
+  for(const f of fs){try{for(const s of await readFile(f)){const j=S.findIndex(o=>o.name===s.name); // 同名は置き換え
+    if(j>=0){s.color=S[j].color;S[j]=s}else{s.color=COLORS[S.length%COLORS.length];S.push(s)}n++}}catch(e){errs.push(`${f.name}: ${e.message}`)}}
+  $('msg').textContent=(n?`${n} 試料を読み込んだ`:'')+(errs.length?' 読めなかった: '+errs.join(' / '):'');
+  renderTable();draw();
+}
+
+/* ---------- 読み込んだデータを次回も使えるよう保存（この端末のブラウザ内） ---------- */
+const DB={open:()=>new Promise((res,rej)=>{const r=indexedDB.open('tgdta',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}),
+  put:async v=>{const d=await DB.open();return new Promise((res,rej)=>{const t=d.transaction('kv','readwrite');t.objectStore('kv').put(v,'samples');t.oncomplete=res;t.onerror=()=>rej(t.error)})},
+  get:async()=>{const d=await DB.open();return new Promise((res,rej)=>{const q=d.transaction('kv').objectStore('kv').get('samples');q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})}};
+let saveT=0;function persist(){if(isSample)return;clearTimeout(saveT);saveT=setTimeout(()=>{try{DB.put(S).catch(()=>{})}catch(e){}},500)}
+
+/* ---------- processing ---------- */
+function movavg(a,w){w=Math.max(1,Math.floor(w));if(w<2)return a.slice();const h=Math.floor(w/2),o=new Array(a.length);
+  for(let i=0;i<a.length;i++){let s=0,c=0;for(let j=i-h;j<=i+h;j++){if(j>=0&&j<a.length&&isFinite(a[j])){s+=a[j];c++}}o[i]=c?s/c:NaN}return o}
+function interp(x,y,t){let best=-1;for(let i=0;i<x.length-1;i++){const a=x[i],b=x[i+1];if((a-t)*(b-t)<=0&&a!==b){const v=y[i]+(y[i+1]-y[i])*(t-a)/(b-a);if(isFinite(v))return v}}
+  let d=Infinity;x.forEach((v,i)=>{if(Math.abs(v-t)<d&&isFinite(y[i])){d=Math.abs(v-t);best=i}});return best<0?NaN:y[best]}
+function opt(){
+  return {lay:document.querySelector('input[name=lay]:checked').value,chem:$('chem').checked,xq:$('xq').value,yrng:$('yrng').value,cmode:$('cmode').value,mk:$('mk').value,mkn:toNum($('mkn').value),ys:$('yv').value.split(',').filter(Boolean),dtgu:$('dtgu').value,gsm:toNum($('gsm').value)||1,basis:$('basis').value,
+    b1:toNum($('b1').value),b2:toNum($('b2').value),grid:$('grid').checked,exo:$('exo').checked,
+    xmin:toNum($('xmin').value),xmax:toNum($('xmax').value),maxpt:Math.max(200,toNum($('maxpt').value)||4000),
+    tgmode:$('tgmode').value,tref:toNum($('tref').value),dsm:toNum($('dsm').value)||1,doff:toNum($('doff').value)||0,dinv:$('dinv').checked,dbase:$('dbase').checked,M:toNum($('mm').value),
+    gk:Math.max(1,toNum($('gk').value)||10),lx:$('lx').value,ltg:$('ltg').value,ldta:$('ldta').value,ldtg:$('ldtg').value,fs:toNum($('fs').value)||16,
+    t1:toNum($('t1').value),t2:toNum($('t2').value),tst:toNum($('tst').value),bhi:toNum($('bhi').value),view:VIEW,ltemp:$('ltemp').value};
+}
+const isPct=s=>s.tg>=0&&/%/.test(s.names[s.tg]);
+const massAt=(s,v)=>isPct(s)?s.w*(1+v/100):v; // TG 値 → 試料質量 mg
+function basisMass(s,o){ // 脱離量の分母（g-cat）に使う質量 mg
+  const T=s.tg>=0?s.cols[s.tg]:null;if(!T)return NaN;
+  const g=s.segs[s.seg],last=g?g.b:T.length-1;
+  if(o.basis==='pre'){const h=s.segs.find(x=>x.k==='HOLD');if(h)return massAt(s,T[h.b])}
+  if(o.basis==='end')return massAt(s,T[last]);
+  return isPct(s)?s.w:T.find(isFinite);
+}
+function proc(s,o,idx){
+  const all=o.view==='all',xi=o.xq==='time'&&s.t>=0?s.t:s.x;
+  const X=s.cols[xi]||[],T=s.tg>=0?s.cols[s.tg]:null,D=s.dta>=0?s.cols[s.dta]:null;
+  const g=all?null:s.segs[s.seg];let a=g?g.a:0;const b=g?g.b:X.length-1;
+  if(!all&&isFinite(o.tst)&&s.cols[s.x]){ // TPD：最後の昇温で温度が開始温度を超えた点から（時間ではなく温度で決める）
+    const Tc=s.cols[s.x];let mx=-Infinity,im=-1,j=-1;
+    for(let i=a;i<=b;i++)if(Tc[i]>mx)mx=Tc[i];
+    for(let i=b;i>=a;i--)if(Tc[i]>=mx-1){im=i;break} // 最後に最高温度へ達した点
+    for(let i=im;i>=a;i--)if(Tc[i]<=o.tst){j=i;break} // そこから遡って最後に開始温度以下だった点
+    if(j>=0&&j<b)a=j+1}
+  const keep=[];for(let i=a;i<=b;i++)if(isFinite(X[i]))keep.push(i);
+  const x=keep.map(i=>X[i]);
+  const temp=s.cols[s.x]?keep.map(i=>s.cols[s.x][i]):null;
+  const rx=temp||x; // 基準温度の検索は温度列で行う
+  const ext={};(o.ys||[]).filter(k=>k.startsWith('c:')).forEach(k=>{const j=s.names.indexOf(k.slice(2));if(j>=0)ext[k]=keep.map(i=>s.cols[j][i])});
+  let tg=T?keep.map(i=>T[i]):null,dta=D?keep.map(i=>D[i]):null,dtg=null;const raw=tg;
+  const pct=s.tg>=0&&/%/.test(s.names[s.tg]); // % 表示の TG は「仕込み量に対する変化率」とみなす
+  if(tg){
+    const W=v=>pct?100+v:v;
+    if(o.tgmode==='pct0'){const w0=W(tg.find(isFinite));tg=tg.map(v=>W(v)/w0*100)}
+    else if(o.tgmode==='pctT'){const w0=W(interp(rx,tg,o.tref));tg=tg.map(v=>W(v)/w0*100)}
+    else if(o.tgmode==='zero0'){const v0=tg.find(isFinite);tg=tg.map(v=>v-v0)}
+    else if(o.tgmode==='zeroT'){const v0=interp(rx,tg,o.tref);tg=tg.map(v=>v-v0)}
+    const src=movavg(o.dtgu==='mol'?raw.map(v=>massAt(s,v)):tg,o.gsm),k=o.gk;
+    dtg=src.map((_,i)=>{const a=Math.max(0,i-k),b=Math.min(src.length-1,i+k);const dx=x[b]-x[a];return dx?(src[b]-src[a])/dx:NaN});
+    if(o.dtgu==='neg')dtg=dtg.map(v=>-v);
+    else if(o.dtgu==='mol'){const mb=basisMass(s,o);dtg=dtg.map(v=>-v/o.M*1e6/mb)} // mg/X → µmol g⁻¹ X⁻¹
+  }
+  if(dta){dta=movavg(dta,o.dsm);if(o.dinv)dta=dta.map(v=>-v);
+    if(o.dbase){ // 表示範囲の両端（各 10 点平均）を結ぶ直線を差し引く
+      const lo=isFinite(o.xmin)?o.xmin:-Infinity,hi=isFinite(o.xmax)?o.xmax:Infinity;
+      const id=[];x.forEach((v,i)=>{if(v>=lo&&v<=hi&&isFinite(dta[i]))id.push(i)});
+      if(id.length>20){const av=ix=>ix.reduce((p,i)=>[p[0]+x[i],p[1]+dta[i]],[0,0]).map(v=>v/ix.length);
+        const [x1,y1]=av(id.slice(0,10)),[x2,y2]=av(id.slice(-10));const k=(y2-y1)/((x2-x1)||1);dta=dta.map((v,i)=>v-(y1+k*(x[i]-x1)))}}
+    if(o.doff)dta=dta.map(v=>v+o.doff*idx)}
+  return {x,tg,dta,dtg,raw,pct,temp,...ext};
+}
+function inRange(p,o){
+  const lo=isFinite(o.xmin)?o.xmin:-Infinity,hi=isFinite(o.xmax)?o.xmax:Infinity;
+  const idx=[];p.x.forEach((v,i)=>{if(v>=lo&&v<=hi)idx.push(i)});
+  const step=Math.max(1,Math.ceil(idx.length/o.maxpt));const sel=idx.filter((_,k)=>k%step===0||k===idx.length-1);
+  const pick=a=>Array.isArray(a)?sel.map(i=>a[i]):null;const r={};for(const k in p)r[k]=pick(p[k]);return r;
+}
+
+/* ---------- plotting ---------- */
+function axisBase(o,title){return {title:{text:title,font:{size:o.fs+1}},showline:true,linecolor:'#000',linewidth:1.5,ticks:'inside',ticklen:6,tickwidth:1.5,
+  tickcolor:'#000',mirror:'ticks',zeroline:false,showgrid:o.grid,gridcolor:'#e3e3e3',automargin:true,minor:{ticks:'inside',ticklen:3,tickwidth:1.5,tickcolor:'#000'}}}
+/* ---------- 化学式の数字を自動で下付きにする ---------- */
+const ELEM=new Set('H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu'.split(' '));
+const GAS=new Set(['H2','O2','N2','Cl2','F2']);
+// 文字列を [{t, sub}] に分ける。元素記号が 2 種類以上並ぶ化学式（CO2, Al2O3, CeO2 …）か H2・O2 などの気体だけを対象にし、Ni23MC のような試料記号は変えない
+function chemSegs(str){
+  const out=[],push=(t,sub)=>{if(!t)return;const l=out[out.length-1];if(l&&l.sub===sub)l.t+=t;else out.push({t,sub})};
+  const re=/(?:[A-Z][a-z]?(?:\d+(?:\.\d+)?)?)+/g;let last=0,m;
+  while((m=re.exec(str))){
+    push(str.slice(last,m.index),false);last=m.index+m[0].length;
+    if(/[A-Za-z0-9]/.test(str[m.index-1]||'')||/[a-z]/.test(str[last]||'')){push(m[0],false);continue}
+    const units=m[0].match(/[A-Z][a-z]?(?:\d+(?:\.\d+)?)?/g);let i=0;
+    while(i<units.length){ // 元素記号だけが続く区間を探す
+      let j=i;while(j<units.length&&ELEM.has(units[j].replace(/[\d.]+$/,'')))j++;
+      const run=units.slice(i,j),txt=run.join('');
+      const ok=run.length>=2&&run.some(u=>/\d/.test(u))||run.length===1&&GAS.has(txt);
+      if(ok)run.forEach(u=>{const k=u.search(/\d/);if(k<0)push(u,false);else{push(u.slice(0,k),false);push(u.slice(k),true)}});else push(txt,false);
+      if(j<units.length)push(units[j],false);i=j+1}
+  }
+  push(str.slice(last),false);return out}
+const chemHTML=str=>chemSegs(String(str)).map(g=>g.sub?`<sub>${esc(g.t)}</sub>`:esc(g.t)).join('');
+// 既に HTML（<sub> など）を含む軸ラベル用：タグの外の文字だけ処理する
+const chemLabel=html=>String(html).split(/(<[^>]+>)/).map((part,i,a)=>part.startsWith('<')||/<sub>$/i.test(a[i-1]||'')?part:chemSegs(part).map(g=>g.sub?`<sub>${g.t}</sub>`:g.t).join('')).join('');
+const NM=(o,n)=>o.chem?chemHTML(n):esc(n);
+const QL=(o,k)=>{const t={tg:o.ltg,dtg:o.ldtg,dta:o.ldta,temp:o.ltemp}[k]??esc(k.slice(2));return o.chem?chemLabel(t):t};
+const QN={tg:'TG',dtg:'DTG',dta:'DTA',temp:'温度'};
+function build(o){
+  const vis=S.filter(s=>s.show);const traces=[];
+  const all=o.view==='all';
+  const Ps=vis.map(s=>({s,P:inRange(proc(s,o,S.indexOf(s)),o)}));
+  const panels=(o.ys||[]).filter(k=>Ps.some(({P})=>P[k]&&P[k].length)); // データがある縦軸だけ
+  const xr=(isFinite(o.xmin)||isFinite(o.xmax))?[isFinite(o.xmin)?o.xmin:null,isFinite(o.xmax)?o.xmax:null]:undefined;
+  const nOv=o.lay==='over'?Math.min(panels.length,4):0;
+  if(o.chem)o={...o,lx:chemLabel(o.lx)};
+  const L={font:{family:FONT,size:o.fs,color:'#000'},paper_bgcolor:'#fff',plot_bgcolor:'#fff',margin:{l:80,r:30,t:20,b:70},
+    legend:{font:{size:o.fs-2},bgcolor:'rgba(255,255,255,.9)'},hovermode:'x unified',annotations:[]};
+  const hv='%{x:.1f}, %{y:.4g}';const axes=[],amap={};L.legend.itemsizing='constant';
+  const col=o.cmode!=='mono',one=vis.length===1;
+  const mk=(y,i,sym,c)=>{if(o.mk!=='on')return {};const st=Math.max(1,Math.round(y.length/Math.max(2,o.mkn||20))),off=Math.floor(st*(i+0.5)/Math.max(1,vis.length));
+    return {mode:'lines+markers',marker:{symbol:sym,color:c,size:y.map((_,j)=>j%st===off%st?8:0),line:{width:1.5,color:c}}}};
+  const line=(i,q)=>({color:vis[i].color,width:1.5,dash:!col&&vis.length>1?DASH[i%DASH.length]:'solid'});
+  if(o.lay==='stack'||panels.length<2){
+    const n=panels.length||1,gap=0.04,h=(1-gap*(n-1))/n;
+    if(!panels.length){L.xaxis={...axisBase(o,o.lx),mirror:true};L.yaxis=axisBase(o,'');axes.push('')}
+    panels.forEach((p,k)=>{const ax=k?String(k+1):'';const top=1-k*(h+gap);axes.push(ax);
+      L['yaxis'+ax]={...axisBase(o,QL(o,p)),domain:[top-h,top],anchor:'x'+ax};amap[p]='yaxis'+ax;
+      L['xaxis'+ax]={...axisBase(o,k===n-1?o.lx:''),mirror:true,anchor:'y'+ax,matches:k?'x':undefined,showticklabels:k===n-1,range:k?undefined:xr};
+      Ps.forEach(({s,P},i)=>{const y=P[p];if(!y)return;
+        traces.push({type:'scatter',mode:'lines',x:P.x,y,xaxis:'x'+ax,yaxis:'y'+ax,name:NM(o,s.name),legendgroup:'g'+i,showlegend:!traces.some(t=>t.legendgroup==='g'+i),
+          line:line(i,p),...mk(y,i,SYM[i%SYM.length],s.color),hovertemplate:NM(o,s.name)+' '+(QN[p]||esc(p.slice(2)))+': '+hv+'<extra></extra>'})});
+      if(p==='dta'&&o.exo)L.annotations.push({xref:'x'+ax+' domain',yref:'y'+ax+' domain',x:0.02,y:0.97,xanchor:'left',yanchor:'top',showarrow:false,text:'↑\u2009Exo.',font:{size:o.fs-1}});
+    });
+  }else{ // 重ね：1 本目は左、2 本目は右、3 本目は右外、4 本目は左外
+    const use=panels.slice(0,nOv),lo=nOv>3?0.12:0,hi=nOv>2?0.86:1;
+    L.margin.r=nOv>2?150:80;L.margin.l=nOv>3?150:80;
+    L.xaxis={...axisBase(o,o.lx),mirror:true,range:xr,domain:[lo,hi]};axes.push('');
+    const QD=['solid','dot','dash','dashdot'];
+    use.forEach((p,k)=>{const ax=k?String(k+1):'';
+      const qc=one&&col?(QCC[p]||'#CC79A7'):null;
+      amap[p]='yaxis'+ax;L['yaxis'+ax]={...axisBase(o,QL(o,p)),mirror:false,color:'#000',linecolor:'#000',tickcolor:'#000',...(k?{overlaying:'y'}:{}),...(k===1?{side:'right'}:{}),...(k===2?{side:'right',anchor:'free',position:1}:{}),...(k===3?{side:'left',anchor:'free',position:0}:{})};
+      Ps.forEach(({s,P},i)=>{const y=P[p];if(!y)return;
+        traces.push({type:'scatter',mode:'lines',x:P.x,y,yaxis:'y'+ax,name:NM(o,s.name)+' '+(QN[p]||esc(p.slice(2))),
+          line:{color:qc||s.color,width:1.5,dash:one&&col?'solid':QD[k]},...mk(y,one?k:i,SYM[(one?k:i)%SYM.length],qc||s.color),hovertemplate:NM(o,s.name)+' '+(QN[p]||esc(p.slice(2)))+': '+hv+'<extra></extra>'})})});
+    if(use.length===1)L.yaxis.mirror='ticks';
+    if(o.exo){const k=use.indexOf('dta');if(k>=0){const A=L['yaxis'+(k?k+1:'')];A.title.text+='　↑ Exo.'}} // 重ね図ではデータと重ならないよう軸ラベルに付ける
+  }
+  // 縦軸の最小・最大（空欄の側はデータから自動）
+  let YR={};try{YR=JSON.parse(o.yrng||'{}')}catch(e){}
+  const fixed=new Set();
+  for(const p in amap){const r=YR[p];const F=Number.isFinite;if(!r||!(F(r[0])||F(r[1])))continue;const k=amap[p],yn=k.replace('axis','');
+    let lo=Infinity,hi=-Infinity;traces.forEach(t=>{if((t.yaxis||'y')!==yn)return;for(const v of t.y)if(v!=null&&isFinite(v)){if(v<lo)lo=v;if(v>hi)hi=v}});
+    const pad=(hi-lo||1)*0.05;L[k]={...L[k],range:[F(r[0])?r[0]:lo-pad,F(r[1])?r[1]:hi+pad],autorange:false};fixed.add(k)}
+  placeLegend(L,traces,o,fixed);
+  return {traces,L};
+}
+/* 凡例はグラフの枠の中で、データ点と最も重ならない隅に置く */
+function placeLegend(L,traces,o,fixed=new Set()){
+  const items=traces.filter(t=>t.showlegend!==false);if(!items.length){L.showlegend=false;return}
+  const fs=Math.max(8,o.fs-2),W=Math.max(100,(o.W||$('plot').clientWidth||800)-L.margin.l-L.margin.r),H=Math.max(100,(o.H||$('plot').clientHeight||600)-L.margin.t-L.margin.b);
+  const tw=t=>[...String(t).replace(/<[^>]+>|&[a-z#0-9]+;/g,'x')].reduce((a,c)=>a+(c.charCodeAt(0)>255?fs:fs*0.55),0);
+  const bw=(46+Math.max(...items.map(t=>tw(t.name))))/W+0.01;
+  const xd=L.xaxis?.domain||[0,1];
+  const mm=a=>{let lo=Infinity,hi=-Infinity;for(const v of a)if(v!=null&&isFinite(v)){if(v<lo)lo=v;if(v>hi)hi=v}const p=(hi-lo||1)*0.05;return [lo-p,hi+p]};
+  const xr=mm(traces.flatMap(t=>t.x));const xR=L.xaxis?.range;if(xR){if(xR[0]!=null)xr[0]=xR[0];if(xR[1]!=null)xr[1]=xR[1]}
+  const ax=t=>(t.yaxis||'y').replace('y','yaxis'),yr={};
+  traces.forEach(t=>{const k=ax(t);yr[k]=yr[k]||[];yr[k].push(...t.y)});for(const k in yr)yr[k]=fixed.has(k)?L[k].range.slice():mm(yr[k]);
+  const dom=k=>L[k]?.domain||[0,1];
+  const panels=[...new Set(traces.map(t=>dom(ax(t)).join()))].map(d=>d.split(',').map(Number));
+  const exoAt=o.lay==='over'?'none':'tl';let best=null;
+  panels.forEach((pd,pi)=>{const bh=(items.length*(fs+8)+10)/H;
+    for(const c of ['tr','tl','br','bl']){
+      const hasDta=traces.some(t=>/DTA/.test(t.hovertemplate)&&dom(ax(t)).join()===pd.join());
+      const x0=c[1]==='r'?xd[1]-0.01-bw:xd[0]+0.01,y1=c[0]==='t'?pd[1]-0.01:pd[0]+0.01+bh,y0=y1-bh;
+      if(y0<pd[0]-1e-9)continue;
+      let n=0;traces.forEach(t=>{const k=ax(t),d=dom(k);if(d.join()!==pd.join())return;const r=yr[k];
+        for(let i=0;i<t.x.length;i++){const X=xd[0]+(t.x[i]-xr[0])/(xr[1]-xr[0])*(xd[1]-xd[0]),Y=d[0]+(t.y[i]-r[0])/(r[1]-r[0])*(d[1]-d[0]);
+          if(X>=x0&&X<=x0+bw&&Y>=y0&&Y<=y1)n++}});
+      if(hasDta&&o.exo&&c===exoAt)n+=1e6; // Exo. 表示の場所は避ける
+      const score=n*10+pi; // 同点なら上の段を優先
+      if(!best||score<best.score)best={score,x:c[1]==='r'?xd[1]-0.01:xd[0]+0.01,xanchor:c[1]==='r'?'right':'left',y:c[0]==='t'?pd[1]-0.01:pd[0]+0.01,yanchor:c[0]==='t'?'top':'bottom'}}});
+  if(best&&best.score>=10){ // どの隅も重なる → 一番上の段の上側に余白を作って、そこに置く
+    const pd=panels.reduce((a,b)=>b[1]>a[1]?b:a),f=Math.min(0.5,(items.length*(fs+8)+14)/H/(pd[1]-pd[0])+0.03);
+    for(const k in yr)if(dom(k).join()===pd.join()&&!fixed.has(k)){const r=yr[k];L[k]={...L[k],range:[r[0],r[0]+(r[1]-r[0])/(1-f)],autorange:false}} // 手入力した範囲は変えない
+    best={x:xd[1]-0.01,xanchor:'right',y:pd[1]-0.01,yanchor:'top'}}
+  if(best)Object.assign(L.legend,{x:best.x,y:best.y,xanchor:best.xanchor,yanchor:best.yanchor,orientation:'v'});
+}
+let raf=0;
+function draw(){cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{
+  if(!window.Plotly){$('msg').textContent='グラフ部品を読み込み中…';setTimeout(draw,300);return}
+  const o=opt();const {traces,L}=build(o);
+  Plotly.react('plot',traces,L,{responsive:true,displaylogo:false,modeBarButtonsToRemove:['toImage','lasso2d','select2d'],edits:{legendPosition:true,annotationPosition:true}});
+  const v=VS.tpd;const oT=VIEW==='tpd'&&o.xq!=='time'?o:{...o,view:'tpd',xq:'temp',xmin:toNum(v.xmin),xmax:toNum(v.xmax),tgmode:v.tgmode,dbase:!!v.dbase};
+  renderResults(oT);save();persist();
+})}
+
+/* ---------- tables ---------- */
+function opts(names,sel,none){return (none?`<option value="-1"${sel<0?' selected':''}>なし</option>`:'')+names.map((n,j)=>`<option value="${j}"${j===sel?' selected':''}>${esc(n)}</option>`).join('')}
+function renderTable(){
+  $('tS').tBodies[0].innerHTML=S.length?S.map((s,i)=>`<tr data-i="${i}">
+    <td><input type="checkbox" data-k="show"${s.show?' checked':''} aria-label="表示"></td>
+    <td><input type="color" data-k="color" value="${esc(s.color)}" aria-label="色"></td>
+    <td><input type="text" data-k="name" value="${esc(s.name)}" aria-label="試料名">${s.meta?`<br><small style="color:var(--sub)">${esc(s.meta)}</small>`:''}</td>
+    <td>${s.segs.length?`<select data-k="seg"><option value="-1"${s.seg<0?' selected':''}>全体</option>${s.segs.map((g,j)=>`<option value="${j}"${j===s.seg?' selected':''}>${esc(g.label)}</option>`).join('')}</select>`:'全体'}</td>
+    <td><select data-k="x">${opts(s.names,s.x)}</select></td>
+    <td><select data-k="t">${opts(s.names,s.t,1)}</select></td>
+    <td><select data-k="tg">${opts(s.names,s.tg,1)}</select></td>
+    <td><select data-k="dta">${opts(s.names,s.dta,1)}</select></td>
+    <td><input type="text" inputmode="decimal" data-k="w" step="any" value="${isFinite(s.w)?s.w:''}" placeholder="未入力" aria-label="試料重量 mg"></td>
+    <td class="n">${(s.cols[0]||[]).length.toLocaleString()}</td>
+    <td><button class="ghost" data-del="${i}" aria-label="削除">削除</button></td></tr>`).join('')
+    :'<tr><td colspan="11">まだ試料がない。左上からファイルを読み込む。</td></tr>';
+  renderY();
+}
+$('tS').addEventListener('input',e=>{const t=e.target,tr=t.closest('tr[data-i]');if(!tr)return;const s=S[+tr.dataset.i],k=t.dataset.k;
+  if(k==='show')s.show=t.checked;else if(k==='name'||k==='color')s[k]=t.value;else if(k==='w')s.w=toNum(t.value);else{s[k]=+t.value;renderY()}draw()});
+$('tS').addEventListener('click',e=>{const b=e.target.closest('[data-del]');if(!b)return;S.splice(+b.dataset.del,1);renderTable();draw()});
+$('bclear').onclick=()=>{S=[];renderTable();draw()};
+const f4=v=>isFinite(v)?Math.abs(v)<1e-6?'0':(Math.abs(v)>=100?v.toFixed(2):v.toPrecision(4)):'—';
+let resultRows=[];
+function renderResults(o){
+  const lo=Math.min(o.t1,o.t2),hi=Math.max(o.t1,o.t2);
+  resultRows=S.filter(s=>s.show).map(s=>{const p=proc(s,o,0);
+    const a=p.tg?interp(p.x,p.tg,o.t1):NaN,b=p.tg?interp(p.x,p.tg,o.t2):NaN;
+    const r1=p.raw?interp(p.x,p.raw,o.t1):NaN,r2=p.raw?interp(p.x,p.raw,o.t2):NaN;
+    const dmg=massAt(s,r1)-massAt(s,r2);
+    const mmol=dmg/o.M*1000/basisMass(s,o);
+    let mx=[-Infinity,NaN],mn=[Infinity,NaN],gd=[-Infinity,NaN];const sg=o.dtgu==='raw'?-1:1;
+    p.x.forEach((x,i)=>{if(x<lo||x>hi)return;
+      if(p.dta&&isFinite(p.dta[i])){if(p.dta[i]>mx[0])mx=[p.dta[i],x];if(p.dta[i]<mn[0])mn=[p.dta[i],x]}
+      if(p.dtg&&isFinite(p.dtg[i])&&sg*p.dtg[i]>gd[0])gd=[sg*p.dtg[i],x]});
+    gd=[sg*gd[0],gd[1]];
+    return {name:s.name,a,b,d:a-b,dmg,mmol,gd,mx,mn}});
+  const pr=v=>`${f4(v[0])}（${f4(v[1])}）`;
+  $('tR').tBodies[0].innerHTML=resultRows.length?resultRows.map(r=>`<tr><td>${NM(opt(),r.name)}</td><td class="n">${f4(r.a)}</td><td class="n">${f4(r.b)}</td><td class="n hit">${f4(r.d)}</td>
+    <td class="n">${f4(r.dmg)}</td><td class="n hit">${f4(r.mmol)}</td><td class="n">${pr(r.gd)}</td><td class="n">${pr(r.mx)}</td><td class="n">${pr(r.mn)}</td></tr>`).join(''):'<tr><td colspan="9">—</td></tr>';
+  renderBasic(o);
+}
+let basicRows=[];
+function renderBasic(o){ // 塩基強度別の CO2 脱離量 mmol g-cat⁻¹
+  basicRows=S.filter(s=>s.show&&s.tg>=0).map(s=>{const p=proc(s,o,0);const x=p.x,r=p.raw;
+    const T0=x[0],Te=x[x.length-1];const lo=Math.min(T0,Te),hi=isFinite(o.bhi)?o.bhi:Math.max(T0,Te);
+    const mb=basisMass(s,o),amt=(a,b)=>b>a?(massAt(s,interp(x,r,a))-massAt(s,interp(x,r,b)))/o.M*1000/mb:NaN;
+    const v=[amt(lo,o.b1),amt(o.b1,o.b2),amt(o.b2,hi)];const tot=v.reduce((a,b)=>a+(isFinite(b)?b:0),0);
+    return {name:s.name,v,tot,lo,hi,mb}});
+  const sh=(v,t)=>isFinite(v)&&t?` <small>(${(v/t*100).toFixed(0)}%)</small>`:'';
+  $('tB').tBodies[0].innerHTML=basicRows.length?basicRows.map(r=>`<tr><td>${NM(opt(),r.name)}</td>${r.v.map(v=>`<td class="n">${f4(v)}${sh(v,r.tot)}</td>`).join('')}
+    <td class="n hit">${f4(r.tot)}</td><td class="n">${f4(r.mb)}</td><td class="n">${f4(r.lo)}–${f4(r.hi)}</td></tr>`).join(''):'<tr><td colspan="7">—</td></tr>';
+  const f0=v=>isFinite(v)?String(+v.toFixed(0)):'';
+  $('hW').textContent=`弱（〜${f0(o.b1)} ℃）`;$('hM').textContent=`中（${f0(o.b1)}〜${f0(o.b2)} ℃）`;$('hS').textContent=`強（${f0(o.b2)} ℃〜）`;
+}
+
+/* ---------- export ---------- */
+let dl=null;(async()=>{try{if(window.claude?.use)dl=await window.claude.use('downloads')}catch(e){}})();
+/* ---------- 通知（右下） ---------- */
+function toast(kind,title,body,ms){const box=$('toast');const el=document.createElement('div');el.className='tst '+kind;
+  const ic=document.createElement('span');ic.className='ic';ic.textContent=kind==='ok'?'✓':kind==='err'?'!':'';
+  const tx=document.createElement('div');const b=document.createElement('b');b.textContent=title;tx.append(b);if(body){const d=document.createElement('span');d.textContent=body;tx.append(d)}
+  el.append(ic,tx);box.append(el);if(ms!==0)setTimeout(()=>el.remove(),ms||6000);return el}
+const fmtSize=n=>n>1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
+async function saveFile(name,data,fallback){
+  const size=data instanceof Blob?data.size:new Blob([data]).size;
+  if(dl){try{await dl.save({filename:name,data});toast('ok','保存した',`${name}（${fmtSize(size)}）`);$('msg').textContent=name+' を保存した';return true}
+    catch(e){const c=e?.code;
+      if(c==='declined'){toast('err','保存をキャンセルした',name);return false}
+      if(c==='rate_limited'){toast('err','保存できなかった','前の保存の確認が開いたまま。閉じてからもう一度押して');return false}
+      if(c==='too_large'){toast('err','ファイルが大きすぎる',name);return false}
+      if(c==='host_unavailable'){toast('err','この画面では保存できない','パソコンのブラウザかデスクトップアプリで開いて');return false}}}
+  if(!window.claude){ // Claude の外（GitHub Pages や手元のブラウザ）では普通のダウンロードで保存
+    try{const u=URL.createObjectURL(data instanceof Blob?data:new Blob([data]));const a=document.createElement('a');a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),30000);
+      toast('ok','保存した',`${name}（${fmtSize(size)}）`);return true}catch(e){}}
+  if(fallback){fallback();return false}
+  toast('err','この画面では保存できない','Claude 上かデスクトップアプリで開いて');return false
+}
+async function runExport(btn,label,fn){ // 作成中 → 保存結果を通知
+  btn.disabled=true;const busy=toast('busy',label+' を作成中…','',0);
+  try{await fn()}catch(e){toast('err',label+' の出力に失敗',e?.message||String(e))}
+  finally{busy.remove();btn.disabled=false}}
+const loadJS=(src,test)=>test()?Promise.resolve():new Promise((res,rej)=>{const sc=document.createElement('script');sc.src=src;sc.onload=res;sc.onerror=()=>rej(new Error('部品を読み込めなかった（ネット接続を確認）'));document.head.appendChild(sc)});
+const fileBase=v=>v==='all'?'TG-DTA_全体':'TG-DTA_TPD';
+async function renderImg(o,fmt,scale){
+  const w=toNum($('ew').value)||800,h=toNum($('eh').value)||600;const {traces,L}=build({...o,W:w,H:h});
+  const tmp=document.createElement('div');tmp.style.cssText=`position:fixed;left:-9999px;width:${w}px;height:${h}px`;document.body.appendChild(tmp);
+  await Plotly.newPlot(tmp,traces,{...L,width:w,height:h},{staticPlot:true});
+  const url=await Plotly.toImage(tmp,{format:fmt,width:w,height:h,scale});Plotly.purge(tmp);tmp.remove();return {url,w,h};
+}
+function dataURLtoBlob(u){const i=u.indexOf(','),head=u.slice(0,i),body=u.slice(i+1),type=(head.match(/^data:([^;,]+)/)||[])[1]||'application/octet-stream';
+  if(/;base64/.test(head)){const b=atob(body),a=new Uint8Array(b.length);for(let k=0;k<b.length;k++)a[k]=b.charCodeAt(k);return new Blob([a],{type})}
+  return new Blob([decodeURIComponent(body)],{type})}
+async function exportImg(fmt){
+  const {url}=await renderImg(opt(),fmt,fmt==='png'?3:1);
+  const blob=dataURLtoBlob(url); // fetch(data:) は公開先の制限で止められるので、自前で変換する
+  await saveFile(fileBase(VIEW)+'.'+fmt,blob,()=>{$('dlgT').textContent=fmt.toUpperCase()+' 画像';$('dlgI').src=url;$('dlg').showModal()});
+}
+/* ---------- Excel 出力：グラフ（画像）・表・処理済みデータ ---------- */
+function optFor(v){const d=v===VIEW?getV():VS[v];
+  return {...opt(),view:v,lay:d.lay,xq:d.xq,yrng:d.yrng||'{}',ys:String(d.yv||'').split(',').filter(Boolean),dtgu:d.dtgu,ltemp:$('ltemp').value,xmin:toNum(d.xmin),xmax:toNum(d.xmax),tgmode:d.tgmode,dbase:!!d.dbase,lx:d.lx,ltg:d.ltg,ldtg:d.ldtg}}
+function loadExcelJS(){return window.ExcelJS?Promise.resolve():new Promise((res,rej)=>{const sc=document.createElement('script');
+  sc.src='https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';sc.onload=res;sc.onerror=()=>rej(new Error('Excel 部品を読み込めなかった'));document.head.appendChild(sc)})}
+const plain=h=>String(h).replace(/<sub>(.*?)<\/sub>|<sup>(.*?)<\/sup>/g,(m,a,b)=>a!==undefined?a.replace(/\d/g,c=>'₀₁₂₃₄₅₆₇₈₉'[c]):b.replace(/[−\-\d]/g,c=>({'−':'⁻','-':'⁻'})[c]||'⁰¹²³⁴⁵⁶⁷⁸⁹'[c])).replace(/<[^>]+>/g,'');
+async function exportXlsx(){
+  {
+    await loadExcelJS();
+    const oT=optFor('tpd'),oA=optFor('all');const vis=S.filter(s=>s.show);
+    const wb=new ExcelJS.Workbook();wb.creator='TG-DTA グラフメーカー';
+    const JP=/[^\x00-\x7F°µμ℃−⁰-⁹₀-₉]/;
+    const fnt=(t,b,sub)=>({name:JP.test(t)?'MS PGothic':'Times New Roman',size:11,bold:b,...(sub?{vertAlign:'subscript'}:{})});
+    const style=ws=>ws.eachRow(r=>r.eachCell(c=>{const v=c.value,b=r.number===1&&ws.__head;
+      if(typeof v==='string'&&$('chem').checked){const g=chemSegs(v);if(g.some(x=>x.sub)){c.value={richText:g.map(x=>({text:x.t,font:fnt(x.t,b,x.sub)}))};return}} // 化学式は下付きの書式で
+      c.font=fnt(typeof v==='string'?v:'',b,false)}));
+    const sheet=(name,head,rows,widths)=>{const ws=wb.addWorksheet(name);ws.__head=true;ws.addRow(head);rows.forEach(r=>ws.addRow(r.map(v=>typeof v==='number'&&!isFinite(v)?null:v)));
+      ws.columns.forEach((c,i)=>c.width=widths?.[i]??14);ws.views=[{state:'frozen',ySplit:1}];style(ws);
+      ws.getRow(1).eachCell(c=>c.border={bottom:{style:'thin'}});return ws};
+    const r4=v=>isFinite(v)?+(+v).toPrecision(6):null;
+    // グラフ
+    const g=wb.addWorksheet('グラフ');
+    let row=1;for(const [o,ttl] of [[oT,'CO₂-TPD（温度軸）'],[oA,'全体（時間軸）']]){
+      const {url,w,h}=await renderImg(o,'png',2);g.getCell(row,1).value=ttl;g.getCell(row,1).font={name:'MS PGothic',bold:true,size:12};
+      const id=wb.addImage({base64:url,extension:'png'});g.addImage(id,{tl:{col:0,row:row},ext:{width:w,height:h}});row+=Math.ceil(h/20)+3}
+    // 表
+    sheet('塩基量',['試料名',`弱塩基 (〜${oT.b1} ℃) / mmol g-cat⁻¹`,`中塩基 (${oT.b1}〜${oT.b2} ℃) / mmol g-cat⁻¹`,`強塩基 (${oT.b2} ℃〜) / mmol g-cat⁻¹`,'合計 / mmol g-cat⁻¹','基準質量 / mg','積算下限 / ℃','積算上限 / ℃'],
+      basicRows.map(r=>[r.name,...r.v.map(r4),r4(r.tot),r4(r.mb),r4(r.lo),r4(r.hi)]),[22,24,24,24,20,14,12,12]);
+    sheet('重量減少量・ピーク',['試料名',`TG(${oT.t1} ℃)`,`TG(${oT.t2} ℃)`,'減少量 Δ','減少量 / mg','脱離量 / mmol g-cat⁻¹','DTG ピーク値','DTG ピーク温度 / ℃','DTA 最大','DTA 最大温度 / ℃','DTA 最小','DTA 最小温度 / ℃'],
+      resultRows.map(r=>[r.name,r4(r.a),r4(r.b),r4(r.d),r4(r.dmg),r4(r.mmol),r4(r.gd[0]),r4(r.gd[1]),r4(r.mx[0]),r4(r.mx[1]),r4(r.mn[0]),r4(r.mn[1])]),[22]);
+    // 処理済みデータ（間引きなし）
+    for(const [o,name] of [[oT,'TPDデータ'],[oA,'全体データ']]){const {head,cols}=dataCols(o);
+      const n=Math.max(0,...cols.map(c=>c.length));const rows=[];for(let i=0;i<n;i++)rows.push(cols.map(c=>r4(c[i])));
+      sheet(name,head,rows,head.map(()=>18))}
+    // 条件
+    sheet('条件',['項目','値'],[['g-cat の基準',$('basis').selectedOptions[0].textContent],['脱離種のモル質量 / g mol⁻¹',oT.M],['塩基強度の区分 / ℃',`開始 ${$('tst').value} ℃ を超えた点, 弱｜中 ${oT.b1}, 中｜強 ${oT.b2}, 上限 ${$('bhi').value||'区間終了'}`],
+      ['TG 縦軸（TPD）',$('tgmode').querySelector(`option[value="${oT.tgmode}"]`).textContent],['DTG 平滑化 / 点',oT.gsm],['DTG 差分幅 / ±点',oT.gk],['DTA 平滑化 / 点',oT.dsm],
+      ...vis.map(s=>[`試料: ${s.name}`,[s.segs[s.seg]?.label||'全体',isFinite(s.w)?`試料重量 ${s.w} mg`:'',s.meta].filter(Boolean).join(' / ')])],[28,70]);
+    const buf=await wb.xlsx.writeBuffer();
+    const blob=new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+    window.__lastXlsx=blob;
+    await saveFile('TG-DTA_解析.xlsx',blob);
+  }
+}
+$('bxls').onclick=()=>runExport($('bxls'),'Excel',exportXlsx);
+$('bpng').onclick=()=>runExport($('bpng'),'PNG',()=>exportImg('png'));$('bsvg').onclick=()=>runExport($('bsvg'),'SVG',()=>exportImg('svg'));
+$('dlgC').onclick=()=>$('dlg').close();
+/* 処理済みデータ（間引きなし）の列：試料ごとに 横軸・(温度)・TG・DTG・DTA */
+function dataCols(o){const vis=S.filter(s=>s.show);const head=[],cols=[];
+  const xl=o.xq==='time'?'時間 / min':'温度 / ℃';
+  vis.forEach(s=>{const p=proc(s,o,S.indexOf(s));const add=(h,a)=>{if(a){head.push(`${s.name} ${h}`);cols.push(a)}};
+    add(xl,p.x);if(p.temp&&o.xq==='time')add('温度 / ℃',p.temp);add(plain(o.ltg),p.tg);add(plain(o.ldtg),p.dtg);add(plain(o.ldta),p.dta)});
+  return {head,cols}}
+function csvText(o){const {head,cols}=dataCols(o);const q=h=>'"'+String(h).replace(/"/g,'""')+'"';
+  const n=Math.max(0,...cols.map(c=>c.length));const lines=[head.map(q).join(',')];
+  for(let r=0;r<n;r++)lines.push(cols.map(c=>{const v=c[r];return typeof v==='number'&&isFinite(v)?+v.toPrecision(8):''}).join(','));
+  return '﻿'+lines.join('\r\n')}
+$('bcsv').onclick=()=>runExport($('bcsv'),'CSV',async()=>{const t=csvText(optFor(VIEW));
+  await saveFile(fileBase(VIEW)+'.csv',t,()=>{navigator.clipboard?.writeText(t).then(()=>toast('ok','CSV をコピーした','この画面では保存できないので、クリップボードに入れた'),()=>toast('err','保存もコピーもできなかった',''))})});
+
+/* ---------- PDF：線・文字とも拡大してもぼやけないベクター形式 ---------- */
+const fontB64={};
+async function getFont(file){if(fontB64[file])return fontB64[file];const r=await fetch('fonts/'+file);if(!r.ok)throw new Error('フォントを読み込めなかった');
+  const u=new Uint8Array(await r.arrayBuffer());let b='';for(let i=0;i<u.length;i+=32768)b+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return fontB64[file]=btoa(b)}
+// Plotly の SVG 文字を PDF 向けに組み直す：下付き・上付きを px 指定にし、英数字は Tinos（Times New Roman 互換）、日本語は Noto Sans JP に振り分ける
+function pdfText(svg){const JPc=/[^\x00-\x7F°µμ℃−⁰-⁹₀-₉±×·]/;let jp=false;const NS='http://www.w3.org/2000/svg';
+  svg.querySelectorAll('text').forEach(t=>{const st=t.getAttribute('style')||'';const fs=parseFloat((st.match(/font-size:\s*([\d.]+)px/)||[])[1])||14;
+    const parts=[];let pend=0;
+    const addRuns=(txt,size,dy)=>{txt=txt.replace(/​/g,'');if(!txt){pend+=dy;return}
+      const runs=txt.match(/[\x00-\x7F°µμ℃−⁰-⁹₀-₉±×·]+|[^\x00-\x7F°µμ℃−⁰-⁹₀-₉±×·]+/g)||[];
+      runs.forEach((r,k)=>{const isJ=JPc.test(r);const lead=(r.match(/^ +/)||[''])[0].length;r=r.replace(/^ +/,''); /* 先頭の空白は dx で空ける（PDF 変換で消えるため） */if(isJ)jp=true;if(r)parts.push({r,size,dy:k?0:pend+dy,dx:lead*size*0.25,f:isJ?'NotoJP':'Tinos'})});pend=0};
+    [...t.childNodes].forEach(n=>{if(n.nodeType===3)addRuns(n.textContent,fs,0);
+      else if(n.nodeName==='tspan'){const ss=n.getAttribute('style')||'';const size=/font-size:\s*70%/.test(ss)?fs*0.7:fs;const dy=(parseFloat(n.getAttribute('dy'))||0)*size;addRuns(n.textContent,size,dy)}});
+    t.textContent='';t.setAttribute('style',st.replace(/font-family:[^;]+;?/,'')+';font-family:Tinos');t.setAttribute('xml:space','preserve');
+    parts.forEach(p=>{const ts=document.createElementNS(NS,'tspan');ts.textContent=p.r;ts.setAttribute('style',`font-family:${p.f};font-size:${p.size}px`);if(p.dy)ts.setAttribute('dy',p.dy.toFixed(2));if(p.dx)ts.setAttribute('dx',p.dx.toFixed(2));t.append(ts)})});
+  return jp}
+async function exportPdf(){
+  await loadJS('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',()=>window.jspdf);
+  await loadJS('https://cdn.jsdelivr.net/npm/svg2pdf.js@2.2.3/dist/svg2pdf.umd.min.js',()=>window.svg2pdf);
+  const {url,w,h}=await renderImg(optFor(VIEW),'svg',1);
+  const svg=new DOMParser().parseFromString(decodeURIComponent(url.slice(url.indexOf(',')+1)),'image/svg+xml').documentElement;
+  const needJP=pdfText(svg);
+  const doc=new jspdf.jsPDF({orientation:w>h?'landscape':'portrait',unit:'pt',format:[w*0.75,h*0.75],compress:true});
+  doc.addFileToVFS('Tinos.ttf',await getFont('Tinos-Regular.ttf'));doc.addFont('Tinos.ttf','Tinos','normal');
+  if(needJP){doc.addFileToVFS('NotoJP.ttf',await getFont('NotoSansJP-Regular.ttf'));doc.addFont('NotoJP.ttf','NotoJP','normal')}
+  const host=document.createElement('div');host.style.cssText='position:fixed;left:-99999px';host.append(svg);document.body.append(host);
+  try{await doc.svg(svg,{x:0,y:0,width:w*0.75,height:h*0.75})}finally{host.remove()}
+  await saveFile(fileBase(VIEW)+'.pdf',doc.output('blob'));
+}
+$('bpdf').onclick=()=>runExport($('bpdf'),'PDF',exportPdf);
+
+/* ---------- PowerPoint：図 2 枚＋表 2 枚（表は PowerPoint 上で編集可） ---------- */
+async function exportPpt(){
+  await loadJS('https://cdnjs.cloudflare.com/ajax/libs/pptxgenjs/3.12.0/pptxgen.bundle.js',()=>window.PptxGenJS);
+  const ppt=new PptxGenJS();ppt.layout='LAYOUT_16x9'; // 10 × 5.625 in
+  const JPc=/[^\x00-\x7F°µμ℃−⁰-⁹₀-₉]/,ff=t=>JPc.test(t)?'MS PGothic':'Times New Roman';
+  const runs=(t,o={})=>{const g=$('chem').checked?chemSegs(String(t)):[{t:String(t),sub:false}];return g.map(x=>({text:x.t,options:{fontFace:ff(x.t),subscript:x.sub,...o}}))};
+  const title=(sl,t)=>sl.addText(runs(t,{fontSize:22,bold:true,color:'000000'}),{x:0.4,y:0.2,w:9.2,h:0.6});
+  const oT=optFor('tpd'),oA=optFor('all');
+  for(const [o,t] of [[oT,'CO2-TPD'],[oA,'全体（測定プログラム）']]){
+    const {url,w,h}=await renderImg(o,'png',3);const sl=ppt.addSlide();title(sl,t);
+    const mh=4.6,mw=9.2,k=Math.min(mw/w,mh/h);sl.addImage({data:url,x:(10-w*k)/2,y:0.85,w:w*k,h:h*k})}
+  const tbl=(t,head,rows,widths)=>{const sl=ppt.addSlide();title(sl,t);
+    const cell=(v,b)=>({text:runs(v==null||v===''?'—':typeof v==='number'?f4(v):v,{fontSize:12,bold:b,color:'000000'}),options:{align:typeof v==='number'?'right':'left',valign:'middle'}});
+    sl.addTable([head.map(x=>cell(x,true)),...rows.map(r=>r.map(v=>cell(v,false)))],{x:0.4,y:0.95,w:9.2,colW:widths,border:{type:'solid',pt:0.75,color:'000000'},fill:{color:'FFFFFF'},autoPage:true})};
+  tbl('CO2-TPD 塩基量 / mmol g-cat⁻¹',['試料名',`弱（〜${oT.b1} ℃）`,`中（${oT.b1}〜${oT.b2} ℃）`,`強（${oT.b2} ℃〜）`,'合計','基準質量 / mg'],
+    basicRows.map(r=>[r.name,...r.v,r.tot,r.mb]),[2.6,1.4,1.5,1.4,1.1,1.2]);
+  tbl('重量減少量・ピーク',['試料名',`TG(${oT.t1} ℃)`,`TG(${oT.t2} ℃)`,'減少量 Δ','脱離量 / mmol g-cat⁻¹','DTG ピーク / ℃','DTA 最大 / ℃'],
+    resultRows.map(r=>[r.name,r.a,r.b,r.d,r.mmol,r.gd[1],r.mx[1]]),[2.4,1.0,1.0,1.0,1.5,1.1,1.2]);
+  const blob=await ppt.write({outputType:'blob'});
+  await saveFile('TG-DTA_解析.pptx',blob);
+}
+$('bppt').onclick=()=>runExport($('bppt'),'PowerPoint',exportPpt);
+$('bcopy').onclick=()=>{const t=['試料名\tTG(T1)\tTG(T2)\t減少量\t減少量/mg\t脱離量/mmol g-1\tDTG最大減少速度\t温度\tDTA最大\t温度\tDTA最小\t温度',...resultRows.map(r=>[r.name,f4(r.a),f4(r.b),f4(r.d),f4(r.dmg),f4(r.mmol),f4(r.gd[0]),f4(r.gd[1]),f4(r.mx[0]),f4(r.mx[1]),f4(r.mn[0]),f4(r.mn[1])].join('\t'))].join('\n');
+  navigator.clipboard?.writeText(t).then(()=>toast('ok','結果をコピーした','Excel に貼り付けできる'),()=>toast('err','コピーできなかった',''))};
+
+/* ---------- inputs & persistence ---------- */
+const keys=['chem','cmode','mk','mkn','tst','b1','b2','bhi','basis','gsm','enc','grid','exo','maxpt','tref','dsm','doff','dinv','mm','gk','ldta','fs','t1','t2','ew','eh','ltemp'];
+const vkeys=['xq','yv','yrng','dtgu','xmin','xmax','tgmode','dbase','lx','ltg','ldtg']; // 図ごとに別々に持つ設定
+const VDEF={tpd:{lay:'stack',xq:'temp',yv:'tg,dtg,dta',yrng:'{}',dtgu:'mol',xmin:'',xmax:'',tgmode:'pct0',dbase:false,lx:'Temperature / °C',ltg:'Weight / %',ldtg:'CO<sub>2</sub> desorption rate / µmol g<sup>−1</sup> °C<sup>−1</sup>'},
+  all:{lay:'stack',xq:'time',yv:'tg,dta,temp',yrng:'{}',dtgu:'raw',xmin:'',xmax:'',tgmode:'zero0',dbase:false,lx:'Time / min',ltg:'Weight change / %',ldtg:'DTG / % min<sup>−1</sup>'}};
+let VIEW='tpd';const VS={tpd:{...VDEF.tpd},all:{...VDEF.all}};
+const getV=()=>{const d={lay:document.querySelector('input[name=lay]:checked').value};vkeys.forEach(k=>{const e=$(k);d[k]=e.type==='checkbox'?e.checked:e.value});return d};
+const setV=d=>{vkeys.forEach(k=>{const e=$(k);if(k in d){if(e.type==='checkbox')e.checked=d[k];else e.value=d[k]}});const r=document.querySelector(`input[name=lay][value="${d.lay}"]`);if(r)r.checked=true};
+function save(){try{VS[VIEW]=getV();const d={view:VIEW,VS};keys.forEach(k=>{const e=$(k);d[k]=e.type==='checkbox'?e.checked:e.value});localStorage.setItem('tgdta-set3',JSON.stringify(d))}catch(e){}}
+try{const d=JSON.parse(localStorage.getItem('tgdta-set3')||'null');if(d){keys.forEach(k=>{const e=$(k);if(k in d){if(e.type==='checkbox')e.checked=d[k];else e.value=d[k]}});
+  if(d.VS){Object.assign(VS.tpd,d.VS.tpd);Object.assign(VS.all,d.VS.all)}}}catch(e){}
+function yOpts(){ // 縦軸に選べる量：TG・DTG・DTA・温度＋割り当てていない列
+  const base=[['tg','TG'],['dtg','DTG'],['dta','DTA'],['temp','温度']];
+  const used=new Set(S.flatMap(s=>[s.x,s.t,s.tg,s.dta].filter(j=>j>=0).map(j=>s.names[j])));
+  const ex=[...new Set(S.flatMap(s=>s.names))].filter(n=>!used.has(n)).map(n=>['c:'+n,n]);
+  return base.concat(ex)}
+function renderY(){const cur=$('yv').value.split(',').filter(Boolean);
+  $('ybox').innerHTML=yOpts().map(([k,l])=>`<label><input type="checkbox" data-y="${esc(k)}"${cur.includes(k)?' checked':''}>${esc(l)}</label>`).join('');renderYR()}
+function renderYR(){ // 選んだ縦軸ごとの最小・最大
+  let R={};try{R=JSON.parse($('yrng').value||'{}')}catch(e){}
+  const cur=$('yv').value.split(',').filter(Boolean),nm=Object.fromEntries(yOpts());const v=x=>x!=null&&isFinite(x)?x:'';
+  const xn=$('xq').value==='time'?'時間（横軸）':'温度（横軸）',xv=id=>esc($(id).value);
+  $('yrbox').innerHTML='<b>軸</b><b>最小</b><b>最大</b>'+`<span>${xn}</span><input type="text" inputmode="decimal" data-x="xmin" placeholder="自動" value="${xv('xmin')}" aria-label="横軸 最小"><input type="text" inputmode="decimal" data-x="xmax" placeholder="自動" value="${xv('xmax')}" aria-label="横軸 最大">`+cur.map(k=>`<span>${esc(nm[k]||k.slice(2))}</span><input type="text" inputmode="decimal" step="any" data-r="${esc(k)}" data-i="0" placeholder="自動" value="${v(R[k]?.[0])}" aria-label="${esc(nm[k]||k)} 最小"><input type="text" inputmode="decimal" step="any" data-r="${esc(k)}" data-i="1" placeholder="自動" value="${v(R[k]?.[1])}" aria-label="${esc(nm[k]||k)} 最大">`).join('')}
+$('yrbox').addEventListener('input',e=>{const t=e.target;if(t.dataset.x){$(t.dataset.x).value=t.value;draw();return}if(!t.dataset.r)return;let R={};try{R=JSON.parse($('yrng').value||'{}')}catch(_){}
+  const r=R[t.dataset.r]||[null,null];r[+t.dataset.i]=t.value===''?null:toNum(t.value);R[t.dataset.r]=r;$('yrng').value=JSON.stringify(R);draw()});
+$('ybox').addEventListener('change',()=>{$('yv').value=[...$('ybox').querySelectorAll('input:checked')].map(e=>e.dataset.y).join(',');renderYR();draw()});
+function axisLabels(){const u=$('xq').value==='time'?'min':'°C';$('lx').value=u==='min'?'Time / min':'Temperature / °C';
+  $('ldtg').value={mol:`CO<sub>2</sub> desorption rate / µmol g<sup>−1</sup> ${u}<sup>−1</sup>`,neg:`−DTG / % ${u}<sup>−1</sup>`,raw:`DTG / % ${u}<sup>−1</sup>`}[$('dtgu').value]}
+$('xq').addEventListener('change',()=>{axisLabels();$('xmin').value=$('xmax').value='';renderYR();draw()}); // 単位が変わるので横軸の範囲は自動に戻す
+document.querySelectorAll('.stabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.stabs button').forEach(x=>x.setAttribute('aria-selected',String(x===b)));
+  document.querySelectorAll('.tp').forEach(p=>p.hidden=p.dataset.p!==b.dataset.t)});
+function setAR(){const w=toNum($('ew').value)||800,h=toNum($('eh').value)||600;document.querySelector('.fig').style.setProperty('--ar',`${w}/${h}`)}
+if($('eh').value==='700'&&$('ew').value==='800')$('eh').value='600'; // 旧既定値からの移行
+['ew','eh'].forEach(k=>$(k).addEventListener('input',setAR));setAR();
+const figRO=new ResizeObserver(()=>{if(window.Plotly&&$('plot').data){Plotly.Plots.resize('plot');draw()}});figRO.observe(document.querySelector('.fig'));
+function recolor(){COLORS=$('cmode').value==='mono'?COLORS_M:COLORS_C;S.forEach((s,i)=>s.color=COLORS[i%COLORS.length]);renderTable()}
+$('cmode').addEventListener('change',()=>{recolor();draw()});
+function setView(v,init){if(!init)VS[VIEW]=getV();VIEW=v;setV(VS[v]);document.body.classList.toggle('vall',v==='all');
+  document.querySelectorAll('.modes button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===v)));
+  $('vtitle').innerHTML=v==='all'?'全体の図':'CO<sub>2</sub>-TPD の図';renderY();draw()}
+let V0='tpd';try{V0=JSON.parse(localStorage.getItem('tgdta-set3')||'{}').view==='all'?'all':'tpd'}catch(e){}
+setView(V0,true);
+$('dtgu').addEventListener('change',()=>{axisLabels();draw()});
+document.querySelectorAll('.modes button').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.view!==VIEW)setView(b.dataset.view)}));
+document.querySelector('aside').addEventListener('input',e=>{if(e.target.id!=='file'&&e.target.id!=='enc')draw()});
+$('bcopyB').onclick=()=>{const o=opt();const t=[['試料名',`弱(${o.b1}℃まで)`,`中(${o.b1}-${o.b2}℃)`,`強(${o.b2}℃-)`,'合計','基準質量/mg'].join('\t'),...basicRows.map(r=>[r.name,...r.v.map(f4),f4(r.tot),f4(r.mb)].join('\t'))].join('\n');
+  navigator.clipboard?.writeText(t).then(()=>toast('ok','塩基量の表をコピーした','Excel に貼り付けできる'),()=>toast('err','コピーできなかった',''))};
+['t1','t2','mm','tst','b1','b2','bhi','basis'].forEach(k=>$(k).addEventListener('input',draw));
+$('file').addEventListener('change',e=>{addFiles(e.target.files);e.target.value=''});
+const dz=$('drop');['dragenter','dragover'].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();dz.classList.add('on')}));
+['dragleave','drop'].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();dz.classList.remove('on')}));
+dz.addEventListener('drop',e=>addFiles(e.dataTransfer.files));
+document.addEventListener('dragover',e=>e.preventDefault());document.addEventListener('drop',e=>{e.preventDefault();if(!dz.contains(e.target))addFiles(e.dataTransfer.files)});
+
+/* ---------- sample data (架空) ---------- */
+function synth(name,sh,amt,seed){ // 装置 ASCII 出力（#GD 形式）を模した架空の CO2-TPD
+  let r=seed;const rnd=()=>{r=(r*16807)%2147483647;return r/2147483647-0.5};
+  const sig=z=>1/(1+Math.exp(-z)),gau=(t,m,w)=>Math.exp(-(((t-m)/w)**2));
+  const prog=[['HEATING',25,800,10],['HOLD',800,800,1],['COOLING',800,30,-20],['HOLD',30,30,60],['HEATING',30,800,10]];
+  const rows=[['TPASCII2'],['#MC','',0,0,'架空試料 CO2吸着','Al2O3','Air CO2 Ar','','TG-DTA','','',1,0,'',10.0,'Pt']];
+  const D=[],H=[];let t=0;const dt=0.25;
+  prog.forEach(([k,T0,T1,v],n)=>{const a=D.length;const dur=k==='HOLD'?v:(T1-T0)/v;
+    for(let u=0;u<=dur;u+=dt,t+=dt){const T=k==='HOLD'?T0:T0+v*u;let tg,dta;
+      if(n===0){tg=-3*sig((T-110)/20)-1*sig((T-420)/30);dta=-0.04*(T-25)-7*gau(T,110,22)}
+      else if(n<3){tg=-4;dta=-0.04*(T-25)-(n===2?3:0)}
+      else if(n===3){tg=-4+(1.2+amt)*(1-Math.exp(-u/8));dta=0.4*Math.exp(-u/10)}
+      else{const top=-4+1.2+amt;tg=top-0.5*sig((T-130-sh)/18)-0.4*amt*sig((T-360-sh)/25)-0.6*amt*sig((T-610-sh)/25)-0.7*sig((T-250)/60);
+        dta=-0.04*(T-30)-5*gau(T,130+sh,22)-3*amt*gau(T,360+sh,28)-3*amt*gau(T,610+sh,28)}
+      D.push(['#GD',+t.toFixed(4),+(T+0.05*rnd()).toFixed(3),k==='HOLD'?0:v,+(tg+0.004*rnd()).toFixed(5),0,+(dta+0.08*rnd()).toFixed(4),0])}
+    H.push(['#HD',k,a,D.length-1])});
+  rows.push(...H,['Time(min)','Temp.(℃)','DTemp.(℃/min)','TG(%)','DTG(%/min)','DTA(μV)','DDTA(μV/s)'],...D,['#ME']);
+  return rowsToSample(rows,name);
+}
+COLORS=$('cmode').value==='mono'?COLORS_M:COLORS_C;
+S.push(synth('架空試料 Ni/MgO',0,1.0,7));S.push(synth('架空試料 Ni/CeO2',20,1.6,11));
+/* ---------- デスクトップアプリ化 ---------- */
+function drawIcon(){const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');
+  g.fillStyle='#000';g.fillRect(0,0,256,256);g.fillStyle='#fff';g.fillRect(28,28,200,200);
+  g.strokeStyle='#000';g.lineWidth=6;g.strokeRect(52,52,152,152);
+  g.lineWidth=9;g.lineJoin=g.lineCap='round';g.beginPath(); // TG：段差状の減少
+  for(let i=0;i<=140;i++){const x=58+i,y=78+34/(1+Math.exp(-(i-40)/7))+30/(1+Math.exp(-(i-100)/7));i?g.lineTo(x,y):g.moveTo(x,y)}g.stroke();
+  g.lineWidth=5;g.setLineDash([2,10]);g.beginPath(); // DTA：吸熱ピーク
+  for(let i=0;i<=140;i++){const x=58+i,y=172+22*Math.exp(-(((i-40)/10)**2))+16*Math.exp(-(((i-100)/10)**2));i?g.lineTo(x,y):g.moveTo(x,y)}g.stroke();
+  return c.toDataURL('image/png')}
+(async()=>{let d=null;try{if(window.claude?.use)d=await window.claude.use('desktop')}catch(e){}
+  const b=$('inst');if(!d)return;
+  if(d.app){d.app.dock.setIcon(drawIcon()).catch(()=>{});return} // アプリのウィンドウ内：アイコンを設定
+  const show=st=>{
+    if(st==='available'){b.hidden=false;b.textContent='デスクトップに入れる';
+      b.onclick=()=>d.install.request().then(r=>{if(r==='installed')show('installed');else if(r==='failed')$('msg').textContent='インストールできなかった'},()=>{})}
+    else if(st==='installed'&&d.install.open){b.hidden=false;b.textContent='アプリで開く';b.onclick=()=>d.install.open().catch(()=>{})}
+    else b.hidden=true};
+  try{show(await d.install.state())}catch(e){}
+})();
+(async()=>{try{const d=await DB.get();if(d&&d.length&&isSample){S=d;isSample=false;
+  if($('cmode').value!=='mono'&&S.every(s=>COLORS_M.includes(s.color)))recolor(); // 白黒だった保存データをカラーに
+  renderTable();draw();$('msg').textContent=`前回の ${d.length} 試料を復元`}}catch(e){}})();
+renderTable();draw();
+}
+</script>
+</body>
+</html>
