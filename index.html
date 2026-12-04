@@ -408,7 +408,7 @@ function inRange(p,o){
 
 /* ---------- plotting ---------- */
 function axisBase(o,title){return {title:{text:title,font:{size:o.fs+1}},showline:true,linecolor:'#000',linewidth:1.5,ticks:'inside',ticklen:6,tickwidth:1.5,
-  tickcolor:'#000',mirror:'ticks',zeroline:false,showgrid:o.grid,gridcolor:'#e3e3e3',automargin:true,minor:{ticks:'inside',ticklen:3,tickwidth:1.5,tickcolor:'#000'}}}
+  tickcolor:'#000',mirror:true,zeroline:false,showgrid:o.grid,gridcolor:'#e3e3e3',automargin:true,minor:{ticks:'inside',ticklen:3,tickwidth:1.5,tickcolor:'#000'}}}
 /* ---------- 化学式の数字を自動で下付きにする ---------- */
 const ELEM=new Set('H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu'.split(' '));
 const GAS=new Set(['H2','O2','N2','Cl2','F2']);
@@ -471,7 +471,7 @@ function build(o){
       Ps.forEach(({s,P},i)=>{const y=P[p];if(!y)return;
         traces.push({type:'scatter',mode:'lines',x:P.x,y,yaxis:'y'+ax,name:NM(o,s.name)+' '+(QN[p]||esc(p.slice(2))),
           line:{color:qc||s.color,width:1.5,dash:one&&col?'solid':QD[k]},...mk(y,one?k:i,SYM[(one?k:i)%SYM.length],qc||s.color),hovertemplate:NM(o,s.name)+' '+(QN[p]||esc(p.slice(2)))+': '+hv+'<extra></extra>'})})});
-    if(use.length===1)L.yaxis.mirror='ticks';
+    if(use.length===1)L.yaxis.mirror=true;
     if(o.exo){const k=use.indexOf('dta');if(k>=0){const A=L['yaxis'+(k?k+1:'')];A.title.text+='　↑ Exo.'}} // 重ね図ではデータと重ならないよう軸ラベルに付ける
   }
   // 縦軸の最小・最大（空欄の側はデータから自動）
