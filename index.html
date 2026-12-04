@@ -126,6 +126,8 @@ dialog img{max-width:100%;display:block;margin:10px 0;background:#fff}
       <label class="chk"><input type="checkbox" id="chem" checked>化学式を自動で下付き（CO₂, Al₂O₃）</label>
       <label class="chk"><input type="checkbox" id="grid">グリッド線</label>
       <label class="chk"><input type="checkbox" id="exo" checked>発熱方向（Exo.）</label>
+      <label class="chk"><input type="checkbox" id="multi">試料ごとに分けて表示（マルチプロット）</label>
+      <label class="chk"><input type="checkbox" id="yshare" checked>マルチプロットの縦軸をそろえる</label>
     </div>
     <div class="tp" data-p="axis" hidden>
       <label class="row">横軸 <select id="xq"><option value="temp">温度</option><option value="time">時間</option></select></label>
@@ -330,7 +332,7 @@ function movavg(a,w){w=Math.max(1,Math.floor(w));if(w<2)return a.slice();const h
 function interp(x,y,t){let best=-1;for(let i=0;i<x.length-1;i++){const a=x[i],b=x[i+1];if((a-t)*(b-t)<=0&&a!==b){const v=y[i]+(y[i+1]-y[i])*(t-a)/(b-a);if(isFinite(v))return v}}
   let d=Infinity;x.forEach((v,i)=>{if(Math.abs(v-t)<d&&isFinite(y[i])){d=Math.abs(v-t);best=i}});return best<0?NaN:y[best]}
 function opt(){
-  return {lay:document.querySelector('input[name=lay]:checked').value,chem:$('chem').checked,xq:$('xq').value,yrng:$('yrng').value,cmode:$('cmode').value,mk:$('mk').value,mkn:toNum($('mkn').value),ys:$('yv').value.split(',').filter(Boolean),dtgu:$('dtgu').value,gsm:toNum($('gsm').value)||1,basis:$('basis').value,
+  return {lay:document.querySelector('input[name=lay]:checked').value,chem:$('chem').checked,multi:$('multi').checked,yshare:$('yshare').checked,xq:$('xq').value,yrng:$('yrng').value,cmode:$('cmode').value,mk:$('mk').value,mkn:toNum($('mkn').value),ys:$('yv').value.split(',').filter(Boolean),dtgu:$('dtgu').value,gsm:toNum($('gsm').value)||1,basis:$('basis').value,
     b1:toNum($('b1').value),b2:toNum($('b2').value),grid:$('grid').checked,exo:$('exo').checked,
     xmin:toNum($('xmin').value),xmax:toNum($('xmax').value),maxpt:Math.max(200,toNum($('maxpt').value)||4000),
     tgmode:$('tgmode').value,tref:toNum($('tref').value),dsm:toNum($('dsm').value)||1,doff:toNum($('doff').value)||0,dinv:$('dinv').checked,dbase:$('dbase').checked,M:toNum($('mm').value),
@@ -449,7 +451,20 @@ function build(o){
   const mk=(y,i,sym,c)=>{if(o.mk!=='on')return {};const st=Math.max(1,Math.round(y.length/Math.max(2,o.mkn||20))),off=Math.floor(st*(i+0.5)/Math.max(1,vis.length));
     return {mode:'lines+markers',marker:{symbol:sym,color:c,size:y.map((_,j)=>j%st===off%st?8:0),line:{width:1.5,color:c}}}};
   const line=(i,q)=>({color:vis[i].color,width:1.5,dash:!col&&vis.length>1?DASH[i%DASH.length]:'solid'});
-  if(o.lay==='stack'||panels.length<2){
+  if(o.multi&&vis.length>1&&panels.length){ // マルチプロット：試料ごとに列を分け、各列は縦軸ごとに段を分ける
+    const n=vis.length,nC=n<=4?n:3,nB=Math.ceil(n/nC),nP=panels.length,gx=0.06,gy=0.035,gb=0.09;
+    const cw=(1-gx*(nC-1))/nC,bh=(1-gb*(nB-1))/nB,ph=(bh-gy*(nP-1))/nP;let idx=0;const first={};
+    L.margin.t=40;L.showlegend=false;
+    Ps.forEach(({s,P},i)=>{const c=i%nC,bk=Math.floor(i/nC),x0=c*(cw+gx),btop=1-bk*(bh+gb);
+      panels.forEach((p,k)=>{idx++;const ax=idx>1?String(idx):'';const top=btop-k*(ph+gy),last=k===nP-1;axes.push(ax);
+        if(!first[p])first[p]='y'+ax;(amap[p]=amap[p]||[]).push('yaxis'+ax);
+        L['xaxis'+ax]={...axisBase(o,last&&bk===nB-1?o.lx:''),mirror:true,domain:[x0,x0+cw],anchor:'y'+ax,matches:idx>1?'x':undefined,showticklabels:last,range:idx>1?undefined:xr};
+        L['yaxis'+ax]={...axisBase(o,c===0?(nB>1?esc(QN[p]||p.slice(2)):QL(o,p)):''), /* 段が多いときは短い名前に */domain:[top-ph,top],anchor:'x'+ax,...(o.yshare&&first[p]!=='y'+ax?{matches:first[p],showticklabels:c===0}:{})};
+        const y=P[p];if(y)traces.push({type:'scatter',mode:'lines',x:P.x,y,xaxis:'x'+ax,yaxis:'y'+ax,name:NM(o,s.name),showlegend:false,
+          line:{color:s.color,width:1.5},...mk(y,0,SYM[i%SYM.length],s.color),hovertemplate:NM(o,s.name)+' '+(QN[p]||esc(p.slice(2)))+': '+hv+'<extra></extra>'});
+        if(p==='dta'&&o.exo&&c===0)L.annotations.push({xref:'x'+ax+' domain',yref:'y'+ax+' domain',x:0.03,y:0.97,xanchor:'left',yanchor:'top',showarrow:false,text:'↑\u2009Exo.',font:{size:o.fs-2}});
+        if(k===0)L.annotations.push({xref:'paper',yref:'paper',x:x0+cw/2,y:top+0.005,xanchor:'center',yanchor:'bottom',showarrow:false,text:NM(o,s.name),font:{size:o.fs}})})});
+  }else if(o.lay==='stack'||panels.length<2){
     const n=panels.length||1,gap=0.04,h=(1-gap*(n-1))/n;
     if(!panels.length){L.xaxis={...axisBase(o,o.lx),mirror:true};L.yaxis=axisBase(o,'');axes.push('')}
     panels.forEach((p,k)=>{const ax=k?String(k+1):'';const top=1-k*(h+gap);axes.push(ax);
@@ -477,10 +492,10 @@ function build(o){
   // 縦軸の最小・最大（空欄の側はデータから自動）
   let YR={};try{YR=JSON.parse(o.yrng||'{}')}catch(e){}
   const fixed=new Set();
-  for(const p in amap){const r=YR[p];const F=Number.isFinite;if(!r||!(F(r[0])||F(r[1])))continue;const k=amap[p],yn=k.replace('axis','');
-    let lo=Infinity,hi=-Infinity;traces.forEach(t=>{if((t.yaxis||'y')!==yn)return;for(const v of t.y)if(v!=null&&isFinite(v)){if(v<lo)lo=v;if(v>hi)hi=v}});
-    const pad=(hi-lo||1)*0.05;L[k]={...L[k],range:[F(r[0])?r[0]:lo-pad,F(r[1])?r[1]:hi+pad],autorange:false};fixed.add(k)}
-  placeLegend(L,traces,o,fixed);
+  for(const p in amap){const r=YR[p];const F=Number.isFinite;if(!r||!(F(r[0])||F(r[1])))continue;const ks=[].concat(amap[p]),yns=ks.map(k=>k.replace('axis',''));
+    let lo=Infinity,hi=-Infinity;traces.forEach(t=>{if(!yns.includes(t.yaxis||'y'))return;for(const v of t.y)if(v!=null&&isFinite(v)){if(v<lo)lo=v;if(v>hi)hi=v}});
+    const pad=(hi-lo||1)*0.05;ks.forEach(k=>{const{matches,...rest}=L[k];L[k]={...rest,range:[F(r[0])?r[0]:lo-pad,F(r[1])?r[1]:hi+pad],autorange:false};fixed.add(k)})}
+  if(L.showlegend!==false)placeLegend(L,traces,o,fixed);
   return {traces,L};
 }
 /* 凡例はグラフの枠の中で、データ点と最も重ならない隅に置く */
@@ -741,7 +756,7 @@ $('bcopy').onclick=()=>{const t=['試料名\tTG(T1)\tTG(T2)\t減少量\t減少�
   navigator.clipboard?.writeText(t).then(()=>toast('ok','結果をコピーした','Excel に貼り付けできる'),()=>toast('err','コピーできなかった',''))};
 
 /* ---------- inputs & persistence ---------- */
-const keys=['chem','cmode','mk','mkn','tst','b1','b2','bhi','basis','gsm','enc','grid','exo','maxpt','tref','dsm','doff','dinv','mm','gk','ldta','fs','t1','t2','ew','eh','ltemp'];
+const keys=['multi','yshare','chem','cmode','mk','mkn','tst','b1','b2','bhi','basis','gsm','enc','grid','exo','maxpt','tref','dsm','doff','dinv','mm','gk','ldta','fs','t1','t2','ew','eh','ltemp'];
 const vkeys=['xq','yv','yrng','dtgu','xmin','xmax','tgmode','dbase','lx','ltg','ldtg']; // 図ごとに別々に持つ設定
 const VDEF={tpd:{lay:'stack',xq:'temp',yv:'tg,dtg,dta',yrng:'{}',dtgu:'mol',xmin:'',xmax:'',tgmode:'pct0',dbase:false,lx:'Temperature / °C',ltg:'Weight / %',ldtg:'CO<sub>2</sub> desorption rate / µmol g<sup>−1</sup> °C<sup>−1</sup>'},
   all:{lay:'stack',xq:'time',yv:'tg,dta,temp',yrng:'{}',dtgu:'raw',xmin:'',xmax:'',tgmode:'zero0',dbase:false,lx:'Time / min',ltg:'Weight change / %',ldtg:'DTG / % min<sup>−1</sup>'}};
