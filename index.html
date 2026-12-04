@@ -173,7 +173,7 @@ dialog img{max-width:100%;display:block;margin:10px 0;background:#fff}
 <section class="pan full">
   <div class="tools"><h2 style="margin:0">試料と列の割り当て</h2><span class="sp"></span><button class="ghost" id="bclear">全削除</button></div>
   <div class="scroll"><table class="stack" id="tS">
-    <thead><tr><th>表示</th><th>色</th><th>試料名</th><th>区間</th><th>温度列</th><th>時間列</th><th>TG 列</th><th>DTA 列</th><th>試料重量 / mg</th><th>点数</th><th></th></tr></thead>
+    <thead><tr><th>表示</th><th>色</th><th>試料名</th><th>区間</th><th>温度列</th><th>時間列</th><th>TG 列</th><th>TG の単位</th><th>DTA 列</th><th>試料重量 / mg</th><th>点数</th><th></th></tr></thead>
     <tbody></tbody></table></div>
 </section>
 
@@ -337,24 +337,40 @@ function opt(){
     gk:Math.max(1,toNum($('gk').value)||10),lx:$('lx').value,ltg:$('ltg').value,ldta:$('ldta').value,ldtg:$('ldtg').value,fs:toNum($('fs').value)||16,
     t1:toNum($('t1').value),t2:toNum($('t2').value),tst:toNum($('tst').value),bhi:toNum($('bhi').value),view:VIEW,ltemp:$('ltemp').value};
 }
-const isPct=s=>s.tg>=0&&/%/.test(s.names[s.tg]);
-const massAt=(s,v)=>isPct(s)?s.w*(1+v/100):v; // TG 値 → 試料質量 mg
+/* ---------- TG の単位：% と mg、変化量と絶対値を見分ける ---------- */
+const TGK={pctC:'%（変化率）',pctR:'%（残存率）',mgA:'mg（質量）',mgC:'mg（変化量）',ugA:'µg（質量）',ugC:'µg（変化量）'};
+function tgKind(s){ // 手動指定があればそれ、なければ見出しの単位と最初の値から判定
+  if(s.tgu&&s.tgu!=='auto')return s.tgu;if(s.tg<0)return 'mgA';
+  const h=s.names[s.tg]||'',v0=(s.cols[s.tg]||[]).find(isFinite),W=s.w;
+  if(/%/.test(h))return v0>50?'pctR':'pctC';
+  if(/[µμu]g/i.test(h)){const w=isFinite(W)?W*1000:NaN;return isFinite(w)?(Math.abs(v0-w)<Math.abs(v0)?'ugA':'ugC'):(v0>500?'ugA':'ugC')}
+  if(/mg/i.test(h)||!/[a-z]/i.test(h.replace(/tg/i,''))){
+    if(!/mg/i.test(h)&&v0>90&&v0<110)return 'pctR'; // 単位なしで 100 付近 → 残存率 %
+    return isFinite(W)?(Math.abs(v0-W)<Math.abs(v0)?'mgA':'mgC'):(v0>0.5?'mgA':'mgC')}
+  return v0>90&&v0<110?'pctR':'mgA'}
+const tgPct=s=>/^pct/.test(tgKind(s));
+function Weff(s){ // 仕込み重量 mg（未入力なら mg 質量データの最初の値、% データなら比だけ使うので 100 を仮置き）
+  if(isFinite(s.w))return s.w;const k=tgKind(s),v0=(s.cols[s.tg]||[]).find(isFinite);
+  return k==='mgA'?v0:k==='ugA'?v0/1000:/^pct/.test(k)?100:NaN}
+const massKnown=s=>isFinite(s.w)||/A$/.test(tgKind(s)); // mg の絶対値が分かるか
+const massAt=(s,v)=>{const W=Weff(s);switch(tgKind(s)){ // TG 値 → 試料質量 mg
+  case 'pctC':return W*(1+v/100);case 'pctR':return W*v/100;case 'mgC':return W+v;case 'ugA':return v/1000;case 'ugC':return W+v/1000;default:return v}};
 function basisMass(s,o){ // 脱離量の分母（g-cat）に使う質量 mg
   const T=s.tg>=0?s.cols[s.tg]:null;if(!T)return NaN;
   const g=s.segs[s.seg],last=g?g.b:T.length-1;
   if(o.basis==='pre'){const h=s.segs.find(x=>x.k==='HOLD');if(h)return massAt(s,T[h.b])}
   if(o.basis==='end')return massAt(s,T[last]);
-  return isPct(s)?s.w:T.find(isFinite);
+  return Weff(s);
 }
 function proc(s,o,idx){
   const all=o.view==='all',xi=o.xq==='time'&&s.t>=0?s.t:s.x;
   const X=s.cols[xi]||[],T=s.tg>=0?s.cols[s.tg]:null,D=s.dta>=0?s.cols[s.dta]:null;
   const g=all?null:s.segs[s.seg];let a=g?g.a:0;const b=g?g.b:X.length-1;
   if(!all&&isFinite(o.tst)&&s.cols[s.x]){ // TPD：最後の昇温で温度が開始温度を超えた点から（時間ではなく温度で決める）
-    const Tc=s.cols[s.x];let mx=-Infinity,im=-1,j=-1;
-    for(let i=a;i<=b;i++)if(Tc[i]>mx)mx=Tc[i];
-    for(let i=b;i>=a;i--)if(Tc[i]>=mx-1){im=i;break} // 最後に最高温度へ達した点
-    for(let i=im;i>=a;i--)if(Tc[i]<=o.tst){j=i;break} // そこから遡って最後に開始温度以下だった点
+    const Tc=s.cols[s.x];let j=-1,after=-Infinity;
+    for(let i=b;i>=a;i--){ // 後ろから見て、その後に 100 ℃以上の昇温が続く「最後に開始温度以下だった点」
+      if(Tc[i]<=o.tst&&after>=o.tst+100){j=i;break}
+      if(Tc[i]>after)after=Tc[i]}
     if(j>=0&&j<b)a=j+1}
   const keep=[];for(let i=a;i<=b;i++)if(isFinite(X[i]))keep.push(i);
   const x=keep.map(i=>X[i]);
@@ -362,13 +378,13 @@ function proc(s,o,idx){
   const rx=temp||x; // 基準温度の検索は温度列で行う
   const ext={};(o.ys||[]).filter(k=>k.startsWith('c:')).forEach(k=>{const j=s.names.indexOf(k.slice(2));if(j>=0)ext[k]=keep.map(i=>s.cols[j][i])});
   let tg=T?keep.map(i=>T[i]):null,dta=D?keep.map(i=>D[i]):null,dtg=null;const raw=tg;
-  const pct=s.tg>=0&&/%/.test(s.names[s.tg]); // % 表示の TG は「仕込み量に対する変化率」とみなす
-  if(tg){
-    const W=v=>pct?100+v:v;
-    if(o.tgmode==='pct0'){const w0=W(tg.find(isFinite));tg=tg.map(v=>W(v)/w0*100)}
-    else if(o.tgmode==='pctT'){const w0=W(interp(rx,tg,o.tref));tg=tg.map(v=>W(v)/w0*100)}
-    else if(o.tgmode==='zero0'){const v0=tg.find(isFinite);tg=tg.map(v=>v-v0)}
-    else if(o.tgmode==='zeroT'){const v0=interp(rx,tg,o.tref);tg=tg.map(v=>v-v0)}
+  const pct=tgPct(s);
+  if(tg){ // % と mg が混ざっても同じ物差しになるよう、質量に直してから比べる
+    const M_=v=>massAt(s,v),W0=Weff(s);
+    if(o.tgmode==='pct0'){const w0=M_(tg.find(isFinite));tg=tg.map(v=>M_(v)/w0*100)}
+    else if(o.tgmode==='pctT'){const w0=M_(interp(rx,tg,o.tref));tg=tg.map(v=>M_(v)/w0*100)}
+    else if(o.tgmode==='zero0'){const m0=M_(tg.find(isFinite));tg=tg.map(v=>(M_(v)-m0)/W0*100)} // 仕込み重量に対する %
+    else if(o.tgmode==='zeroT'){const m0=M_(interp(rx,tg,o.tref));tg=tg.map(v=>(M_(v)-m0)/W0*100)}
     const src=movavg(o.dtgu==='mol'?raw.map(v=>massAt(s,v)):tg,o.gsm),k=o.gk;
     dtg=src.map((_,i)=>{const a=Math.max(0,i-k),b=Math.min(src.length-1,i+k);const dx=x[b]-x[a];return dx?(src[b]-src[a])/dx:NaN});
     if(o.dtgu==='neg')dtg=dtg.map(v=>-v);
@@ -518,15 +534,18 @@ function renderTable(){
     <td><select data-k="x">${opts(s.names,s.x)}</select></td>
     <td><select data-k="t">${opts(s.names,s.t,1)}</select></td>
     <td><select data-k="tg">${opts(s.names,s.tg,1)}</select></td>
+    <td><select data-k="tgu">${(()=>{const a=Object.assign({},s,{tgu:'auto'});const ak=s.tg>=0?tgKind(a):'';
+      return `<option value="auto"${!s.tgu||s.tgu==='auto'?' selected':''}>自動：${esc(TGK[ak]||'—')}</option>`+Object.entries(TGK).map(([k,l])=>`<option value="${k}"${s.tgu===k?' selected':''}>${esc(l)}</option>`).join('')})()}</select></td>
     <td><select data-k="dta">${opts(s.names,s.dta,1)}</select></td>
     <td><input type="text" inputmode="decimal" data-k="w" step="any" value="${isFinite(s.w)?s.w:''}" placeholder="未入力" aria-label="試料重量 mg"></td>
     <td class="n">${(s.cols[0]||[]).length.toLocaleString()}</td>
     <td><button class="ghost" data-del="${i}" aria-label="削除">削除</button></td></tr>`).join('')
-    :'<tr><td colspan="11">まだ試料がない。左上からファイルを読み込む。</td></tr>';
+    :'<tr><td colspan="12">まだ試料がない。左上からファイルを読み込む。</td></tr>';
   renderY();
 }
 $('tS').addEventListener('input',e=>{const t=e.target,tr=t.closest('tr[data-i]');if(!tr)return;const s=S[+tr.dataset.i],k=t.dataset.k;
-  if(k==='show')s.show=t.checked;else if(k==='name'||k==='color')s[k]=t.value;else if(k==='w')s.w=toNum(t.value);else{s[k]=+t.value;renderY()}draw()});
+  if(k==='show')s.show=t.checked;else if(k==='name'||k==='color')s[k]=t.value;else if(k==='w')s.w=toNum(t.value);else if(k==='tgu')s.tgu=t.value;else{s[k]=+t.value;renderY();if(k==='tg')renderTable()}draw()});
+$('tS').addEventListener('change',e=>{if(e.target.dataset.k==='w')renderTable()}); // 重量を入れ終えたら単位の自動判定を更新
 $('tS').addEventListener('click',e=>{const b=e.target.closest('[data-del]');if(!b)return;S.splice(+b.dataset.del,1);renderTable();draw()});
 $('bclear').onclick=()=>{S=[];renderTable();draw()};
 const f4=v=>isFinite(v)?Math.abs(v)<1e-6?'0':(Math.abs(v)>=100?v.toFixed(2):v.toPrecision(4)):'—';
@@ -536,7 +555,7 @@ function renderResults(o){
   resultRows=S.filter(s=>s.show).map(s=>{const p=proc(s,o,0);
     const a=p.tg?interp(p.x,p.tg,o.t1):NaN,b=p.tg?interp(p.x,p.tg,o.t2):NaN;
     const r1=p.raw?interp(p.x,p.raw,o.t1):NaN,r2=p.raw?interp(p.x,p.raw,o.t2):NaN;
-    const dmg=massAt(s,r1)-massAt(s,r2);
+    const dmg=massKnown(s)?massAt(s,r1)-massAt(s,r2):NaN; // 重量が分からない % データは mg を出さない（mmol/g は比なので計算できる）
     const mmol=dmg/o.M*1000/basisMass(s,o);
     let mx=[-Infinity,NaN],mn=[Infinity,NaN],gd=[-Infinity,NaN];const sg=o.dtgu==='raw'?-1:1;
     p.x.forEach((x,i)=>{if(x<lo||x>hi)return;
@@ -554,8 +573,8 @@ function renderBasic(o){ // 塩基強度別の CO2 脱離量 mmol g-cat⁻¹
   basicRows=S.filter(s=>s.show&&s.tg>=0).map(s=>{const p=proc(s,o,0);const x=p.x,r=p.raw;
     const T0=x[0],Te=x[x.length-1];const lo=Math.min(T0,Te),hi=isFinite(o.bhi)?o.bhi:Math.max(T0,Te);
     const mb=basisMass(s,o),amt=(a,b)=>b>a?(massAt(s,interp(x,r,a))-massAt(s,interp(x,r,b)))/o.M*1000/mb:NaN;
-    const v=[amt(lo,o.b1),amt(o.b1,o.b2),amt(o.b2,hi)];const tot=v.reduce((a,b)=>a+(isFinite(b)?b:0),0);
-    return {name:s.name,v,tot,lo,hi,mb}});
+    const v=[amt(lo,o.b1),amt(o.b1,o.b2),amt(o.b2,hi)];const tot=v.some(isFinite)?v.reduce((a,b)=>a+(isFinite(b)?b:0),0):NaN;
+    return {name:s.name,v,tot,lo,hi,mb:massKnown(s)?mb:NaN}});
   const sh=(v,t)=>isFinite(v)&&t?` <small>(${(v/t*100).toFixed(0)}%)</small>`:'';
   $('tB').tBodies[0].innerHTML=basicRows.length?basicRows.map(r=>`<tr><td>${NM(opt(),r.name)}</td>${r.v.map(v=>`<td class="n">${f4(v)}${sh(v,r.tot)}</td>`).join('')}
     <td class="n hit">${f4(r.tot)}</td><td class="n">${f4(r.mb)}</td><td class="n">${f4(r.lo)}–${f4(r.hi)}</td></tr>`).join(''):'<tr><td colspan="7">—</td></tr>';
@@ -642,7 +661,7 @@ async function exportXlsx(){
     // 条件
     sheet('条件',['項目','値'],[['g-cat の基準',$('basis').selectedOptions[0].textContent],['脱離種のモル質量 / g mol⁻¹',oT.M],['塩基強度の区分 / ℃',`開始 ${$('tst').value} ℃ を超えた点, 弱｜中 ${oT.b1}, 中｜強 ${oT.b2}, 上限 ${$('bhi').value||'区間終了'}`],
       ['TG 縦軸（TPD）',$('tgmode').querySelector(`option[value="${oT.tgmode}"]`).textContent],['DTG 平滑化 / 点',oT.gsm],['DTG 差分幅 / ±点',oT.gk],['DTA 平滑化 / 点',oT.dsm],
-      ...vis.map(s=>[`試料: ${s.name}`,[s.segs[s.seg]?.label||'全体',isFinite(s.w)?`試料重量 ${s.w} mg`:'',s.meta].filter(Boolean).join(' / ')])],[28,70]);
+      ...vis.map(s=>[`試料: ${s.name}`,[s.segs[s.seg]?.label||'全体',isFinite(s.w)?`試料重量 ${s.w} mg`:'','TG '+(TGK[tgKind(s)]||''),s.meta].filter(Boolean).join(' / ')])],[28,70]);
     const buf=await wb.xlsx.writeBuffer();
     const blob=new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
     window.__lastXlsx=blob;
