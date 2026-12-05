@@ -175,7 +175,7 @@ dialog img{max-width:100%;display:block;margin:10px 0;background:#fff}
 <section class="pan full">
   <div class="tools"><h2 style="margin:0">試料と列の割り当て</h2><span class="sp"></span><button class="ghost" id="bclear">全削除</button></div>
   <div class="scroll"><table class="stack" id="tS">
-    <thead><tr><th>表示</th><th>色</th><th>試料名</th><th>区間</th><th>温度列</th><th>時間列</th><th>TG 列</th><th>TG の単位</th><th>DTA 列</th><th>試料重量 / mg</th><th>点数</th><th></th></tr></thead>
+    <thead><tr><th>表示</th><th>温度グラフ</th><th>色</th><th>試料名</th><th>区間</th><th>温度列</th><th>時間列</th><th>TG 列</th><th>TG の単位</th><th>DTA 列</th><th>試料重量 / mg</th><th>点数</th><th></th></tr></thead>
     <tbody></tbody></table></div>
 </section>
 
@@ -297,7 +297,7 @@ function guess(names,cols){
 }
 function mkSample(name,names,cols){
   const g=guess(names,cols);
-  return {name:name.replace(/\.[^.]+$/,''),names,cols,...g,show:true,color:COLORS[S.length%COLORS.length],segs:[],seg:-1,w:NaN,meta:''};
+  return {name:name.replace(/\.[^.]+$/,''),names,cols,...g,show:true,color:COLORS[S.length%COLORS.length],segs:[],seg:-1,w:NaN,meta:'',tshow:{tpd:false,all:true}};
 }
 async function readFile(f){
   const buf=await f.arrayBuffer();
@@ -339,6 +339,7 @@ function opt(){
     gk:Math.max(1,toNum($('gk').value)||10),lx:$('lx').value,ltg:$('ltg').value,ldta:$('ldta').value,ldtg:$('ldtg').value,fs:toNum($('fs').value)||16,
     t1:toNum($('t1').value),t2:toNum($('t2').value),tst:toNum($('tst').value),bhi:toNum($('bhi').value),view:VIEW,ltemp:$('ltemp').value};
 }
+const tOn=(s,v)=>s.tshow?!!s.tshow[v]:v==='all'; // 試料ごとの温度グラフ表示（図ごとに別）
 /* ---------- TG の単位：% と mg、変化量と絶対値を見分ける ---------- */
 const TGK={pctC:'%（変化率）',pctR:'%（残存率）',mgA:'mg（質量）',mgC:'mg（変化量）',ugA:'µg（質量）',ugC:'µg（変化量）'};
 function tgKind(s){ // 手動指定があればそれ、なければ見出しの単位と最初の値から判定
@@ -440,7 +441,8 @@ function build(o){
   const vis=S.filter(s=>s.show);const traces=[];
   const all=o.view==='all';
   const Ps=vis.map(s=>({s,P:inRange(proc(s,o,S.indexOf(s)),o)}));
-  const panels=(o.ys||[]).filter(k=>Ps.some(({P})=>P[k]&&P[k].length)); // データがある縦軸だけ
+  const panels=(o.ys||[]).filter(k=>k!=='temp'&&Ps.some(({P})=>P[k]&&P[k].length)); // データがある縦軸だけ
+  if(Ps.some(({s,P})=>tOn(s,o.view)&&P.temp&&P.temp.length))panels.push('temp'); // 温度は試料ごとの「温度グラフ」で決める
   const xr=(isFinite(o.xmin)||isFinite(o.xmax))?[isFinite(o.xmin)?o.xmin:null,isFinite(o.xmax)?o.xmax:null]:undefined;
   const nOv=o.lay==='over'?Math.min(panels.length,4):0;
   if(o.chem)o={...o,lx:chemLabel(o.lx)};
@@ -457,7 +459,7 @@ function build(o){
     panels.forEach((p,k)=>{const ax=k?String(k+1):'';const top=1-k*(h+gap);axes.push(ax);
       L['yaxis'+ax]={...axisBase(o,QL(o,p)),domain:[top-h,top],anchor:'x'+ax};amap[p]='yaxis'+ax;
       L['xaxis'+ax]={...axisBase(o,k===n-1?o.lx:''),mirror:true,anchor:'y'+ax,matches:k?'x':undefined,showticklabels:k===n-1,range:k?undefined:xr};
-      Ps.forEach(({s,P},i)=>{const y=P[p];if(!y)return;
+      Ps.forEach(({s,P},i)=>{const y=P[p];if(!y||p==='temp'&&!tOn(s,o.view))return;
         traces.push({type:'scatter',mode:'lines',x:P.x,y,xaxis:'x'+ax,yaxis:'y'+ax,name:NM(o,s.name),meta:{i,p},legendgroup:'g'+i,showlegend:!traces.some(t=>t.legendgroup==='g'+i),
           line:line(i,p),...mk(y,i,SYM[i%SYM.length],s.color),hovertemplate:NM(o,s.name)+' '+(QN[p]||esc(p.slice(2)))+': '+hv+'<extra></extra>'})});
       if(p==='dta'&&o.exo)L.annotations.push({xref:'x'+ax+' domain',yref:'y'+ax+' domain',x:0.02,y:0.97,xanchor:'left',yanchor:'top',showarrow:false,text:'↑\u2009Exo.',font:{size:o.fs-1}});
@@ -470,7 +472,7 @@ function build(o){
     use.forEach((p,k)=>{const ax=k?String(k+1):'';
       const qc=one&&col?(QCC[p]||'#CC79A7'):null;
       amap[p]='yaxis'+ax;L['yaxis'+ax]={...axisBase(o,QL(o,p)),mirror:false,color:'#000',linecolor:'#000',tickcolor:'#000',...(k?{overlaying:'y'}:{}),...(k===1?{side:'right'}:{}),...(k===2?{side:'right',anchor:'free',position:1}:{}),...(k===3?{side:'left',anchor:'free',position:0}:{})};
-      Ps.forEach(({s,P},i)=>{const y=P[p];if(!y)return;
+      Ps.forEach(({s,P},i)=>{const y=P[p];if(!y||p==='temp'&&!tOn(s,o.view))return;
         traces.push({type:'scatter',mode:'lines',x:P.x,y,yaxis:'y'+ax,meta:{i,p},name:NM(o,s.name)+' '+(QN[p]||esc(p.slice(2))),
           line:{color:qc||s.color,width:1.5,dash:one&&col?'solid':QD[k]},...mk(y,one?k:i,SYM[(one?k:i)%SYM.length],qc||s.color),hovertemplate:NM(o,s.name)+' '+(QN[p]||esc(p.slice(2)))+': '+hv+'<extra></extra>'})})});
     if(use.length===1)L.yaxis.mirror=true;
@@ -536,6 +538,7 @@ function opts(names,sel,none){return (none?`<option value="-1"${sel<0?' selected
 function renderTable(){
   $('tS').tBodies[0].innerHTML=S.length?S.map((s,i)=>`<tr data-i="${i}">
     <td><input type="checkbox" data-k="show"${s.show?' checked':''} aria-label="表示"></td>
+    <td><input type="checkbox" data-k="tshow"${tOn(s,VIEW)?' checked':''} aria-label="この試料の温度グラフを表示"></td>
     <td><input type="color" data-k="color" value="${esc(s.color)}" aria-label="色"></td>
     <td><input type="text" data-k="name" value="${esc(s.name)}" aria-label="試料名">${s.meta?`<br><small style="color:var(--sub)">${esc(s.meta)}</small>`:''}</td>
     <td>${s.segs.length?`<select data-k="seg"><option value="-1"${s.seg<0?' selected':''}>全体</option>${s.segs.map((g,j)=>`<option value="${j}"${j===s.seg?' selected':''}>${esc(g.label)}</option>`).join('')}</select>`:'全体'}</td>
@@ -548,11 +551,11 @@ function renderTable(){
     <td><input type="text" inputmode="decimal" data-k="w" step="any" value="${isFinite(s.w)?s.w:''}" placeholder="未入力" aria-label="試料重量 mg"></td>
     <td class="n">${(s.cols[0]||[]).length.toLocaleString()}</td>
     <td><button class="ghost" data-del="${i}" aria-label="削除">削除</button></td></tr>`).join('')
-    :'<tr><td colspan="12">まだ試料がない。左上からファイルを読み込む。</td></tr>';
+    :'<tr><td colspan="13">まだ試料がない。左上からファイルを読み込む。</td></tr>';
   renderY();
 }
 $('tS').addEventListener('input',e=>{const t=e.target,tr=t.closest('tr[data-i]');if(!tr)return;const s=S[+tr.dataset.i],k=t.dataset.k;
-  if(k==='show')s.show=t.checked;else if(k==='name'||k==='color')s[k]=t.value;else if(k==='w')s.w=toNum(t.value);else if(k==='tgu')s.tgu=t.value;else{s[k]=+t.value;renderY();if(k==='tg')renderTable()}draw()});
+  if(k==='show'){s.show=t.checked;renderYR()}else if(k==='tshow'){s.tshow={tpd:false,all:true,...s.tshow,[VIEW]:t.checked};renderYR()}else if(k==='name'||k==='color')s[k]=t.value;else if(k==='w')s.w=toNum(t.value);else if(k==='tgu')s.tgu=t.value;else{s[k]=+t.value;renderY();if(k==='tg')renderTable()}draw()});
 $('tS').addEventListener('change',e=>{if(e.target.dataset.k==='w')renderTable()}); // 重量を入れ終えたら単位の自動判定を更新
 $('tS').addEventListener('click',e=>{const b=e.target.closest('[data-del]');if(!b)return;S.splice(+b.dataset.del,1);renderTable();draw()});
 $('bclear').onclick=()=>{S=[];renderTable();draw()};
@@ -760,7 +763,7 @@ function save(){try{VS[VIEW]=getV();const d={view:VIEW,VS};keys.forEach(k=>{cons
 try{const d=JSON.parse(localStorage.getItem('tgdta-set3')||'null');if(d){keys.forEach(k=>{const e=$(k);if(k in d){if(e.type==='checkbox')e.checked=d[k];else e.value=d[k]}});
   if(d.VS){Object.assign(VS.tpd,d.VS.tpd);Object.assign(VS.all,d.VS.all)}}}catch(e){}
 function yOpts(){ // 縦軸に選べる量：TG・DTG・DTA・温度＋割り当てていない列
-  const base=[['tg','TG'],['dtg','DTG'],['dta','DTA'],['temp','温度']];
+  const base=[['tg','TG'],['dtg','DTG'],['dta','DTA']]; // 温度は試料表の「温度グラフ」で試料ごとに選ぶ
   const used=new Set(S.flatMap(s=>[s.x,s.t,s.tg,s.dta].filter(j=>j>=0).map(j=>s.names[j])));
   const ex=[...new Set(S.flatMap(s=>s.names))].filter(n=>!used.has(n)).map(n=>['c:'+n,n]);
   return base.concat(ex)}
@@ -768,7 +771,7 @@ function renderY(){const cur=$('yv').value.split(',').filter(Boolean);
   $('ybox').innerHTML=yOpts().map(([k,l])=>`<label><input type="checkbox" data-y="${esc(k)}"${cur.includes(k)?' checked':''}>${esc(l)}</label>`).join('');renderYR()}
 function renderYR(){ // 選んだ縦軸ごとの最小・最大
   let R={};try{R=JSON.parse($('yrng').value||'{}')}catch(e){}
-  const cur=$('yv').value.split(',').filter(Boolean),nm=Object.fromEntries(yOpts());const v=x=>x!=null&&isFinite(x)?x:'';
+  const cur=$('yv').value.split(',').filter(k=>k&&k!=='temp'),nm={...Object.fromEntries(yOpts()),temp:'温度'};if(S.some(s=>s.show&&tOn(s,VIEW)))cur.push('temp');const v=x=>x!=null&&isFinite(x)?x:'';
   const xn=$('xq').value==='time'?'時間（横軸）':'温度（横軸）',xv=id=>esc($(id).value);
   $('yrbox').innerHTML='<b>軸</b><b>最小</b><b>最大</b>'+`<span>${xn}</span><input type="text" inputmode="decimal" data-x="xmin" placeholder="自動" value="${xv('xmin')}" aria-label="横軸 最小"><input type="text" inputmode="decimal" data-x="xmax" placeholder="自動" value="${xv('xmax')}" aria-label="横軸 最大">`+cur.map(k=>`<span>${esc(nm[k]||k.slice(2))}</span><input type="text" inputmode="decimal" step="any" data-r="${esc(k)}" data-i="0" placeholder="自動" value="${v(R[k]?.[0])}" aria-label="${esc(nm[k]||k)} 最小"><input type="text" inputmode="decimal" step="any" data-r="${esc(k)}" data-i="1" placeholder="自動" value="${v(R[k]?.[1])}" aria-label="${esc(nm[k]||k)} 最大">`).join('')}
 $('yrbox').addEventListener('input',e=>{const t=e.target;if(t.dataset.x){$(t.dataset.x).value=t.value;draw();return}if(!t.dataset.r)return;let R={};try{R=JSON.parse($('yrng').value||'{}')}catch(_){}
@@ -787,7 +790,7 @@ function recolor(){COLORS=$('cmode').value==='mono'?COLORS_M:COLORS_C;S.forEach(
 $('cmode').addEventListener('change',()=>{recolor();draw()});
 function setView(v,init){if(!init)VS[VIEW]=getV();VIEW=v;setV(VS[v]);document.body.classList.toggle('vall',v==='all');
   document.querySelectorAll('.modes button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===v)));
-  $('vtitle').innerHTML=v==='all'?'全体の図':'CO<sub>2</sub>-TPD の図';renderY();draw()}
+  $('vtitle').innerHTML=v==='all'?'全体の図':'CO<sub>2</sub>-TPD の図';renderTable();draw()}
 let V0='tpd';try{V0=JSON.parse(localStorage.getItem('tgdta-set3')||'{}').view==='all'?'all':'tpd'}catch(e){}
 setView(V0,true);
 $('dtgu').addEventListener('change',()=>{axisLabels();draw()});
