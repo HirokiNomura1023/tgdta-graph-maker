@@ -577,6 +577,7 @@ $('tS').addEventListener('input',e=>{const t=e.target,tr=t.closest('tr[data-i]')
 $('tS').addEventListener('change',e=>{if(e.target.dataset.k==='w')renderTable()}); // 重量を入れ終えたら単位の自動判定を更新
 $('tS').addEventListener('click',e=>{const b=e.target.closest('[data-del]');if(!b)return;S.splice(+b.dataset.del,1);renderTable();draw()});
 $('bclear').onclick=()=>{S=[];renderTable();draw()};
+const f3=v=>isFinite(v)?Math.abs(v)<1e-9?'0.00':v.toPrecision(3):'—'; // mmol g-cat⁻¹ は有効数字 3 桁
 const f4=v=>isFinite(v)?Math.abs(v)<1e-6?'0':(Math.abs(v)>=100?v.toFixed(2):v.toPrecision(4)):'—';
 let resultRows=[];
 function renderResults(o){
@@ -594,7 +595,7 @@ function renderResults(o){
     return {name:s.name,a,b,d:a-b,dmg,mmol,gd,mx,mn}});
   const pr=v=>`${f4(v[0])}（${f4(v[1])}）`;
   $('tR').tBodies[0].innerHTML=resultRows.length?resultRows.map(r=>`<tr><td>${NM(opt(),r.name)}</td><td class="n">${f4(r.a)}</td><td class="n">${f4(r.b)}</td><td class="n hit">${f4(r.d)}</td>
-    <td class="n">${f4(r.dmg)}</td><td class="n hit">${f4(r.mmol)}</td><td class="n">${pr(r.gd)}</td><td class="n">${pr(r.mx)}</td><td class="n">${pr(r.mn)}</td></tr>`).join(''):'<tr><td colspan="9">—</td></tr>';
+    <td class="n">${f4(r.dmg)}</td><td class="n hit">${f3(r.mmol)}</td><td class="n">${pr(r.gd)}</td><td class="n">${pr(r.mx)}</td><td class="n">${pr(r.mn)}</td></tr>`).join(''):'<tr><td colspan="9">—</td></tr>';
   renderBasic(o);
 }
 let basicRows=[];
@@ -605,8 +606,8 @@ function renderBasic(o){ // 塩基強度別の CO2 脱離量 mmol g-cat⁻¹
     const v=[amt(lo,o.b1),amt(o.b1,o.b2),amt(o.b2,hi)];const tot=v.some(isFinite)?v.reduce((a,b)=>a+(isFinite(b)?b:0),0):NaN;
     return {name:s.name,v,tot,lo,hi,mb:massKnown(s)?mb:NaN}});
   const sh=(v,t)=>isFinite(v)&&t?` <small>(${(v/t*100).toFixed(0)}%)</small>`:'';
-  $('tB').tBodies[0].innerHTML=basicRows.length?basicRows.map(r=>`<tr><td>${NM(opt(),r.name)}</td>${r.v.map(v=>`<td class="n">${f4(v)}${sh(v,r.tot)}</td>`).join('')}
-    <td class="n hit">${f4(r.tot)}</td><td class="n">${f4(r.mb)}</td><td class="n">${f4(r.lo)}–${f4(r.hi)}</td></tr>`).join(''):'<tr><td colspan="7">—</td></tr>';
+  $('tB').tBodies[0].innerHTML=basicRows.length?basicRows.map(r=>`<tr><td>${NM(opt(),r.name)}</td>${r.v.map(v=>`<td class="n">${f3(v)}${sh(v,r.tot)}</td>`).join('')}
+    <td class="n hit">${f3(r.tot)}</td><td class="n">${f4(r.mb)}</td><td class="n">${f4(r.lo)}–${f4(r.hi)}</td></tr>`).join(''):'<tr><td colspan="7">—</td></tr>';
   const f0=v=>isFinite(v)?String(+v.toFixed(0)):'';
   $('hW').textContent=`弱（〜${f0(o.b1)} ℃）`;$('hM').textContent=`中（${f0(o.b1)}〜${f0(o.b2)} ℃）`;$('hS').textContent=`強（${f0(o.b2)} ℃〜）`;
 }
@@ -672,7 +673,7 @@ async function exportXlsx(){
     const sheet=(name,head,rows,widths)=>{const ws=wb.addWorksheet(name);ws.__head=true;ws.addRow(head);rows.forEach(r=>ws.addRow(r.map(v=>typeof v==='number'&&!isFinite(v)?null:v)));
       ws.columns.forEach((c,i)=>c.width=widths?.[i]??14);ws.views=[{state:'frozen',ySplit:1}];style(ws);
       ws.getRow(1).eachCell(c=>c.border={bottom:{style:'thin'}});return ws};
-    const r4=v=>isFinite(v)?+(+v).toPrecision(6):null;
+    const r3=v=>isFinite(v)?+(+v).toPrecision(3):null;const r4=v=>isFinite(v)?+(+v).toPrecision(6):null;
     // グラフ
     const g=wb.addWorksheet('グラフ');
     let row=1;for(const [o,ttl] of [[oT,'CO₂-TPD（温度軸）'],[oA,'全体（時間軸）']]){
@@ -680,9 +681,9 @@ async function exportXlsx(){
       const id=wb.addImage({base64:url,extension:'png'});g.addImage(id,{tl:{col:0,row:row},ext:{width:w,height:h}});row+=Math.ceil(h/20)+3}
     // 表
     sheet('塩基量',['試料名',`弱塩基 (〜${oT.b1} ℃) / mmol g-cat⁻¹`,`中塩基 (${oT.b1}〜${oT.b2} ℃) / mmol g-cat⁻¹`,`強塩基 (${oT.b2} ℃〜) / mmol g-cat⁻¹`,'合計 / mmol g-cat⁻¹','基準質量 / mg','積算下限 / ℃','積算上限 / ℃'],
-      basicRows.map(r=>[r.name,...r.v.map(r4),r4(r.tot),r4(r.mb),r4(r.lo),r4(r.hi)]),[22,24,24,24,20,14,12,12]);
+      basicRows.map(r=>[r.name,...r.v.map(r3),r3(r.tot),r4(r.mb),r4(r.lo),r4(r.hi)]),[22,24,24,24,20,14,12,12]);
     sheet('重量減少量・ピーク',['試料名',`TG(${oT.t1} ℃)`,`TG(${oT.t2} ℃)`,'減少量 Δ','減少量 / mg','脱離量 / mmol g-cat⁻¹','DTG ピーク値','DTG ピーク温度 / ℃','DTA 最大','DTA 最大温度 / ℃','DTA 最小','DTA 最小温度 / ℃'],
-      resultRows.map(r=>[r.name,r4(r.a),r4(r.b),r4(r.d),r4(r.dmg),r4(r.mmol),r4(r.gd[0]),r4(r.gd[1]),r4(r.mx[0]),r4(r.mx[1]),r4(r.mn[0]),r4(r.mn[1])]),[22]);
+      resultRows.map(r=>[r.name,r4(r.a),r4(r.b),r4(r.d),r4(r.dmg),r3(r.mmol),r4(r.gd[0]),r4(r.gd[1]),r4(r.mx[0]),r4(r.mx[1]),r4(r.mn[0]),r4(r.mn[1])]),[22]);
     // 処理済みデータ（間引きなし）
     for(const [o,name] of [[oT,'TPDデータ'],[oA,'全体データ']]){const {head,cols}=dataCols(o);
       const n=Math.max(0,...cols.map(c=>c.length));const rows=[];for(let i=0;i<n;i++)rows.push(cols.map(c=>r4(c[i])));
@@ -756,17 +757,18 @@ async function exportPpt(){
     const {url,w,h}=await renderImg(o,'png',3);const sl=ppt.addSlide();title(sl,t);
     const mh=4.6,mw=9.2,k=Math.min(mw/w,mh/h);sl.addImage({data:url,x:(10-w*k)/2,y:0.85,w:w*k,h:h*k})}
   const tbl=(t,head,rows,widths)=>{const sl=ppt.addSlide();title(sl,t);
-    const cell=(v,b)=>({text:runs(v==null||v===''?'—':typeof v==='number'?f4(v):v,{fontSize:12,bold:b,color:'000000'}),options:{align:typeof v==='number'?'right':'left',valign:'middle'}});
+    const isN=v=>typeof v==='number'||/^-?[\d.]+$/.test(v);
+    const cell=(v,b)=>({text:runs(v==null||v===''?'—':typeof v==='number'?f4(v):v,{fontSize:12,bold:b,color:'000000'}),options:{align:isN(v)?'right':'left',valign:'middle'}});
     sl.addTable([head.map(x=>cell(x,true)),...rows.map(r=>r.map(v=>cell(v,false)))],{x:0.4,y:0.95,w:9.2,colW:widths,border:{type:'solid',pt:0.75,color:'000000'},fill:{color:'FFFFFF'},autoPage:true})};
   tbl('CO2-TPD 塩基量 / mmol g-cat⁻¹',['試料名',`弱（〜${oT.b1} ℃）`,`中（${oT.b1}〜${oT.b2} ℃）`,`強（${oT.b2} ℃〜）`,'合計','基準質量 / mg'],
-    basicRows.map(r=>[r.name,...r.v,r.tot,r.mb]),[2.6,1.4,1.5,1.4,1.1,1.2]);
+    basicRows.map(r=>[r.name,...r.v.map(f3),f3(r.tot),r.mb]),[2.6,1.4,1.5,1.4,1.1,1.2]);
   tbl('重量減少量・ピーク',['試料名',`TG(${oT.t1} ℃)`,`TG(${oT.t2} ℃)`,'減少量 Δ','脱離量 / mmol g-cat⁻¹','DTG ピーク / ℃','DTA 最大 / ℃'],
-    resultRows.map(r=>[r.name,r.a,r.b,r.d,r.mmol,r.gd[1],r.mx[1]]),[2.4,1.0,1.0,1.0,1.5,1.1,1.2]);
+    resultRows.map(r=>[r.name,r.a,r.b,r.d,f3(r.mmol),r.gd[1],r.mx[1]]),[2.4,1.0,1.0,1.0,1.5,1.1,1.2]);
   const blob=await ppt.write({outputType:'blob'});
   await saveFile('TG-DTA_解析.pptx',blob);
 }
 $('bppt').onclick=()=>runExport($('bppt'),'PowerPoint',exportPpt);
-$('bcopy').onclick=()=>{const t=['試料名\tTG(T1)\tTG(T2)\t減少量\t減少量/mg\t脱離量/mmol g-1\tDTG最大減少速度\t温度\tDTA最大\t温度\tDTA最小\t温度',...resultRows.map(r=>[r.name,f4(r.a),f4(r.b),f4(r.d),f4(r.dmg),f4(r.mmol),f4(r.gd[0]),f4(r.gd[1]),f4(r.mx[0]),f4(r.mx[1]),f4(r.mn[0]),f4(r.mn[1])].join('\t'))].join('\n');
+$('bcopy').onclick=()=>{const t=['試料名\tTG(T1)\tTG(T2)\t減少量\t減少量/mg\t脱離量/mmol g-1\tDTG最大減少速度\t温度\tDTA最大\t温度\tDTA最小\t温度',...resultRows.map(r=>[r.name,f4(r.a),f4(r.b),f4(r.d),f4(r.dmg),f3(r.mmol),f4(r.gd[0]),f4(r.gd[1]),f4(r.mx[0]),f4(r.mx[1]),f4(r.mn[0]),f4(r.mn[1])].join('\t'))].join('\n');
   navigator.clipboard?.writeText(t).then(()=>toast('ok','結果をコピーした','Excel に貼り付けできる'),()=>toast('err','コピーできなかった',''))};
 
 /* ---------- inputs & persistence ---------- */
@@ -816,7 +818,7 @@ setView(V0,true);
 $('dtgu').addEventListener('change',()=>{axisLabels();draw()});
 document.querySelectorAll('.modes button').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.view!==VIEW)setView(b.dataset.view)}));
 document.querySelector('aside').addEventListener('input',e=>{if(e.target.id!=='file'&&e.target.id!=='enc')draw()});
-$('bcopyB').onclick=()=>{const o=opt();const t=[['試料名',`弱(${o.b1}℃まで)`,`中(${o.b1}-${o.b2}℃)`,`強(${o.b2}℃-)`,'合計','基準質量/mg'].join('\t'),...basicRows.map(r=>[r.name,...r.v.map(f4),f4(r.tot),f4(r.mb)].join('\t'))].join('\n');
+$('bcopyB').onclick=()=>{const o=opt();const t=[['試料名',`弱(${o.b1}℃まで)`,`中(${o.b1}-${o.b2}℃)`,`強(${o.b2}℃-)`,'合計','基準質量/mg'].join('\t'),...basicRows.map(r=>[r.name,...r.v.map(f3),f3(r.tot),f4(r.mb)].join('\t'))].join('\n');
   navigator.clipboard?.writeText(t).then(()=>toast('ok','塩基量の表をコピーした','Excel に貼り付けできる'),()=>toast('err','コピーできなかった',''))};
 ['t1','t2','mm','tst','b1','b2','bhi','basis'].forEach(k=>$(k).addEventListener('input',draw));
 $('file').addEventListener('change',e=>{addFiles(e.target.files);e.target.value=''});
