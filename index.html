@@ -26,6 +26,7 @@ aside{display:flex;flex-direction:column}aside .set{flex:1}
 .stabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:-4px 0 12px}
 .stabs button{background:transparent;color:var(--ink);border:1px solid var(--line);padding:6px 4px;min-height:36px;font-size:15px}
 .stabs button[aria-selected=true]{background:var(--blue);color:var(--bink);border-color:var(--blue)}
+.lq{display:grid;grid-template-columns:1fr 1fr;gap:4px 8px}.lq input{width:100%}
 .lab label{display:block;font-size:13px;color:var(--sub)}.lab input{display:block}
 h2{font-size:18px;margin:0 0 10px}
 h3{font-size:14px;margin:14px 0 6px;color:var(--sub);font-weight:700}
@@ -158,6 +159,8 @@ dialog img{max-width:100%;display:block;margin:10px 0;background:#fff}
       <label>DTG<input type="text" id="ldtg" value="DTG / % °C<sup>−1</sup>"></label>
       <label>DTA<input type="text" id="ldta" value="DTA / µV"></label>
       <label>温度<input type="text" id="ltemp" value="Temperature / °C"></label>
+      <h3>凡例（重ね表示で試料名の後ろに付く名前）</h3>
+      <div class="lq"><label>TG<input type="text" id="lqtg" placeholder="TG"></label><label>DTG<input type="text" id="lqdtg" placeholder="DTG"></label><label>DTA<input type="text" id="lqdta" placeholder="DTA"></label><label>温度<input type="text" id="lqtemp" placeholder="温度"></label></div>
       <p class="note">&lt;sub&gt; &lt;sup&gt; で下付き・上付き</p>
     </div>
   </div>
@@ -176,7 +179,7 @@ dialog img{max-width:100%;display:block;margin:10px 0;background:#fff}
 <section class="pan full">
   <div class="tools"><h2 style="margin:0">試料と列の割り当て</h2><span class="sp"></span><button class="ghost" id="bclear">全削除</button></div>
   <div class="scroll"><table class="stack" id="tS">
-    <thead><tr><th>表示</th><th>描く量</th><th>色</th><th>試料名</th><th>区間</th><th>温度列</th><th>時間列</th><th>TG 列</th><th>TG の単位</th><th>DTA 列</th><th>試料重量 / mg</th><th>点数</th><th></th></tr></thead>
+    <thead><tr><th>表示</th><th>描く量</th><th>色</th><th>試料名</th><th>凡例</th><th>区間</th><th>温度列</th><th>時間列</th><th>TG 列</th><th>TG の単位</th><th>DTA 列</th><th>試料重量 / mg</th><th>点数</th><th></th></tr></thead>
     <tbody></tbody></table></div>
 </section>
 
@@ -333,7 +336,7 @@ function movavg(a,w){w=Math.max(1,Math.floor(w));if(w<2)return a.slice();const h
 function interp(x,y,t){let best=-1;for(let i=0;i<x.length-1;i++){const a=x[i],b=x[i+1];if((a-t)*(b-t)<=0&&a!==b){const v=y[i]+(y[i+1]-y[i])*(t-a)/(b-a);if(isFinite(v))return v}}
   let d=Infinity;x.forEach((v,i)=>{if(Math.abs(v-t)<d&&isFinite(y[i])){d=Math.abs(v-t);best=i}});return best<0?NaN:y[best]}
 function opt(){
-  return {lay:document.querySelector('input[name=lay]:checked').value,chem:$('chem').checked,multi:$('multi').checked,mgap:toNum($('mgap').value),xq:$('xq').value,yrng:$('yrng').value,cmode:$('cmode').value,mk:$('mk').value,mkn:toNum($('mkn').value),ys:$('yv').value.split(',').filter(Boolean),dtgu:$('dtgu').value,gsm:toNum($('gsm').value)||1,basis:$('basis').value,
+  return {lay:document.querySelector('input[name=lay]:checked').value,chem:$('chem').checked,qn:{tg:$('lqtg').value,dtg:$('lqdtg').value,dta:$('lqdta').value,temp:$('lqtemp').value},multi:$('multi').checked,mgap:toNum($('mgap').value),xq:$('xq').value,yrng:$('yrng').value,cmode:$('cmode').value,mk:$('mk').value,mkn:toNum($('mkn').value),ys:$('yv').value.split(',').filter(Boolean),dtgu:$('dtgu').value,gsm:toNum($('gsm').value)||1,basis:$('basis').value,
     b1:toNum($('b1').value),b2:toNum($('b2').value),grid:$('grid').checked,exo:$('exo').checked,
     xmin:toNum($('xmin').value),xmax:toNum($('xmax').value),maxpt:Math.max(200,toNum($('maxpt').value)||4000),
     tgmode:$('tgmode').value,tref:toNum($('tref').value),dsm:toNum($('dsm').value)||1,doff:toNum($('doff').value)||0,dinv:$('dinv').checked,dbase:$('dbase').checked,M:toNum($('mm').value),
@@ -446,6 +449,10 @@ const chemHTML=str=>chemSegs(String(str)).map(g=>g.sub?`<sub>${esc(g.t)}</sub>`:
 // 既に HTML（<sub> など）を含む軸ラベル用：タグの外の文字だけ処理する
 const chemLabel=html=>String(html).split(/(<[^>]+>)/).map((part,i,a)=>part.startsWith('<')||/<sub>$/i.test(a[i-1]||'')?part:chemSegs(part).map(g=>g.sub?`<sub>${g.t}</sub>`:g.t).join('')).join('');
 const NM=(o,n)=>o.chem?chemHTML(n):esc(n);
+// 凡例の文言：試料表の「凡例」欄（空なら試料名）。<sub> <sup> は使える
+const tagOK=t=>esc(t).replace(/&lt;(\/?)(sub|sup)&gt;/gi,'<$1$2>');
+const LG=(o,s)=>{const t=(s.leg||'').trim();return t?(o.chem?chemLabel(tagOK(t)):tagOK(t)):NM(o,s.name)};
+const QLG=(o,p)=>{const t=(o.qn&&o.qn[p]||'').trim();return t?tagOK(t):(QN[p]||esc(p.slice(2)))}; // 重ね表示で名前の後ろに付く量の名前
 const QL=(o,k)=>{const t={tg:o.ltg,dtg:o.ldtg,dta:o.ldta,temp:o.ltemp}[k]??esc(k.slice(2));return o.chem?chemLabel(t):t};
 const QN={tg:'TG',dtg:'DTG',dta:'DTA',temp:'温度'};
 function build(o){
@@ -470,7 +477,7 @@ function build(o){
       L['yaxis'+ax]={...axisBase(o,QL(o,p)),domain:[top-h,top],anchor:'x'+ax};amap[p]='yaxis'+ax;
       L['xaxis'+ax]={...axisBase(o,k===n-1?o.lx:''),mirror:true,anchor:'y'+ax,matches:k?'x':undefined,showticklabels:k===n-1,range:k?undefined:xr};
       Ps.forEach(({s,P},i)=>{const y=P[p];if(!y||!qOn(s,o.view,p))return;
-        traces.push({type:'scatter',mode:'lines',x:P.x,y,xaxis:'x'+ax,yaxis:'y'+ax,name:NM(o,s.name),meta:{i,p},legendgroup:'g'+i,showlegend:!traces.some(t=>t.legendgroup==='g'+i),
+        traces.push({type:'scatter',mode:'lines',x:P.x,y,xaxis:'x'+ax,yaxis:'y'+ax,name:LG(o,s),meta:{i,p},legendgroup:'g'+i,showlegend:!traces.some(t=>t.legendgroup==='g'+i),
           line:line(i,p),...mk(y,i,SYM[i%SYM.length],s.color),hovertemplate:NM(o,s.name)+' '+(QN[p]||esc(p.slice(2)))+': '+hv+'<extra></extra>'})});
       if(p==='dta'&&o.exo)L.annotations.push({xref:'x'+ax+' domain',yref:'y'+ax+' domain',x:0.02,y:0.97,xanchor:'left',yanchor:'top',showarrow:false,text:'↑\u2009Exo.',font:{size:o.fs-1}});
     });
@@ -483,7 +490,7 @@ function build(o){
       const qc=one&&col?(QCC[p]||'#CC79A7'):null;
       amap[p]='yaxis'+ax;L['yaxis'+ax]={...axisBase(o,QL(o,p)),mirror:false,color:'#000',linecolor:'#000',tickcolor:'#000',...(k?{overlaying:'y'}:{}),...(k===1?{side:'right'}:{}),...(k===2?{side:'right',anchor:'free',position:1}:{}),...(k===3?{side:'left',anchor:'free',position:0}:{})};
       Ps.forEach(({s,P},i)=>{const y=P[p];if(!y||!qOn(s,o.view,p))return;
-        traces.push({type:'scatter',mode:'lines',x:P.x,y,yaxis:'y'+ax,meta:{i,p},name:NM(o,s.name)+' '+(QN[p]||esc(p.slice(2))),
+        traces.push({type:'scatter',mode:'lines',x:P.x,y,yaxis:'y'+ax,meta:{i,p},name:LG(o,s)+' '+QLG(o,p),
           line:{color:qc||s.color,width:1.5,dash:one&&col?'solid':QD[k]},...mk(y,one?k:i,SYM[(one?k:i)%SYM.length],qc||s.color),hovertemplate:NM(o,s.name)+' '+(QN[p]||esc(p.slice(2)))+': '+hv+'<extra></extra>'})})});
     if(use.length===1)L.yaxis.mirror=true;
     if(o.exo){const k=use.indexOf('dta');if(k>=0){const A=L['yaxis'+(k?k+1:'')];A.title.text+='　↑ Exo.'}} // 重ね図ではデータと重ならないよう軸ラベルに付ける
@@ -551,6 +558,7 @@ function renderTable(){
     <td><div class="qbox">${qAvail(s).map(([k,l])=>`<label><input type="checkbox" data-k="q" data-q="${esc(k)}"${qOn(s,VIEW,k)?' checked':''}>${esc(l)}</label>`).join('')}</div></td>
     <td><input type="color" data-k="color" value="${esc(s.color)}" aria-label="色"></td>
     <td><input type="text" data-k="name" value="${esc(s.name)}" aria-label="試料名">${s.meta?`<br><small style="color:var(--sub)">${esc(s.meta)}</small>`:''}</td>
+    <td><input type="text" data-k="leg" value="${esc(s.leg||'')}" placeholder="${esc(s.name)}" aria-label="凡例の文言"></td>
     <td>${s.segs.length?`<select data-k="seg"><option value="-1"${s.seg<0?' selected':''}>全体</option>${s.segs.map((g,j)=>`<option value="${j}"${j===s.seg?' selected':''}>${esc(g.label)}</option>`).join('')}</select>`:'全体'}</td>
     <td><select data-k="x">${opts(s.names,s.x)}</select></td>
     <td><select data-k="t">${opts(s.names,s.t,1)}</select></td>
@@ -561,11 +569,11 @@ function renderTable(){
     <td><input type="text" inputmode="decimal" data-k="w" step="any" value="${isFinite(s.w)?s.w:''}" placeholder="未入力" aria-label="試料重量 mg"></td>
     <td class="n">${(s.cols[0]||[]).length.toLocaleString()}</td>
     <td><button class="ghost" data-del="${i}" aria-label="削除">削除</button></td></tr>`).join('')
-    :'<tr><td colspan="13">まだ試料がない。左上からファイルを読み込む。</td></tr>';
+    :'<tr><td colspan="14">まだ試料がない。左上からファイルを読み込む。</td></tr>';
   renderY();
 }
 $('tS').addEventListener('input',e=>{const t=e.target,tr=t.closest('tr[data-i]');if(!tr)return;const s=S[+tr.dataset.i],k=t.dataset.k;
-  if(k==='show'){s.show=t.checked;renderYR()}else if(k==='q'){const a=qsOf(s,VIEW),q=t.dataset.q;s.qs[VIEW]=t.checked?[...new Set(a.concat(q))]:a.filter(x=>x!==q);renderY()}else if(k==='name'||k==='color')s[k]=t.value;else if(k==='w')s.w=toNum(t.value);else if(k==='tgu')s.tgu=t.value;else{s[k]=+t.value;renderY();if(k==='tg')renderTable()}draw()});
+  if(k==='show'){s.show=t.checked;renderYR()}else if(k==='q'){const a=qsOf(s,VIEW),q=t.dataset.q;s.qs[VIEW]=t.checked?[...new Set(a.concat(q))]:a.filter(x=>x!==q);renderY()}else if(k==='name'||k==='color'||k==='leg')s[k]=t.value;else if(k==='w')s.w=toNum(t.value);else if(k==='tgu')s.tgu=t.value;else{s[k]=+t.value;renderY();if(k==='tg')renderTable()}draw()});
 $('tS').addEventListener('change',e=>{if(e.target.dataset.k==='w')renderTable()}); // 重量を入れ終えたら単位の自動判定を更新
 $('tS').addEventListener('click',e=>{const b=e.target.closest('[data-del]');if(!b)return;S.splice(+b.dataset.del,1);renderTable();draw()});
 $('bclear').onclick=()=>{S=[];renderTable();draw()};
@@ -762,7 +770,7 @@ $('bcopy').onclick=()=>{const t=['試料名\tTG(T1)\tTG(T2)\t減少量\t減少�
   navigator.clipboard?.writeText(t).then(()=>toast('ok','結果をコピーした','Excel に貼り付けできる'),()=>toast('err','コピーできなかった',''))};
 
 /* ---------- inputs & persistence ---------- */
-const keys=['multi','mgap','chem','cmode','mk','mkn','tst','b1','b2','bhi','basis','gsm','enc','grid','exo','maxpt','tref','dsm','doff','dinv','mm','gk','ldta','fs','t1','t2','ew','eh','ltemp'];
+const keys=['lqtg','lqdtg','lqdta','lqtemp','multi','mgap','chem','cmode','mk','mkn','tst','b1','b2','bhi','basis','gsm','enc','grid','exo','maxpt','tref','dsm','doff','dinv','mm','gk','ldta','fs','t1','t2','ew','eh','ltemp'];
 const vkeys=['xq','yv','yrng','dtgu','xmin','xmax','tgmode','dbase','lx','ltg','ldtg']; // 図ごとに別々に持つ設定
 const VDEF={tpd:{lay:'stack',xq:'temp',yv:'tg,dtg,dta',yrng:'{}',dtgu:'mol',xmin:'',xmax:'',tgmode:'pct0',dbase:false,lx:'Temperature / °C',ltg:'Weight / %',ldtg:'CO<sub>2</sub> desorption rate / µmol g<sup>−1</sup> °C<sup>−1</sup>'},
   all:{lay:'stack',xq:'time',yv:'tg,dta,temp',yrng:'{}',dtgu:'raw',xmin:'',xmax:'',tgmode:'zero0',dbase:false,lx:'Time / min',ltg:'Weight change / %',ldtg:'DTG / % min<sup>−1</sup>'}};
