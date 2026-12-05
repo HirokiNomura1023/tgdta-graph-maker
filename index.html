@@ -159,8 +159,8 @@ dialog img{max-width:100%;display:block;margin:10px 0;background:#fff}
       <label>DTG<input type="text" id="ldtg" value="DTG / % °C<sup>−1</sup>"></label>
       <label>DTA<input type="text" id="ldta" value="DTA / µV"></label>
       <label>温度<input type="text" id="ltemp" value="Temperature / °C"></label>
-      <h3>凡例（重ね表示で試料名の後ろに付く名前）</h3>
-      <div class="lq"><label>TG<input type="text" id="lqtg" placeholder="TG"></label><label>DTG<input type="text" id="lqdtg" placeholder="DTG"></label><label>DTA<input type="text" id="lqdta" placeholder="DTA"></label><label>温度<input type="text" id="lqtemp" placeholder="温度"></label></div>
+      <h3>凡例（重ね表示で試料名の後ろに付く名前。温度は凡例に出さない）</h3>
+      <div class="lq"><label>TG<input type="text" id="lqtg" placeholder="TG"></label><label>DTG<input type="text" id="lqdtg" placeholder="DTG"></label><label>DTA<input type="text" id="lqdta" placeholder="DTA"></label></div>
       <p class="note">&lt;sub&gt; &lt;sup&gt; で下付き・上付き</p>
     </div>
   </div>
@@ -336,7 +336,7 @@ function movavg(a,w){w=Math.max(1,Math.floor(w));if(w<2)return a.slice();const h
 function interp(x,y,t){let best=-1;for(let i=0;i<x.length-1;i++){const a=x[i],b=x[i+1];if((a-t)*(b-t)<=0&&a!==b){const v=y[i]+(y[i+1]-y[i])*(t-a)/(b-a);if(isFinite(v))return v}}
   let d=Infinity;x.forEach((v,i)=>{if(Math.abs(v-t)<d&&isFinite(y[i])){d=Math.abs(v-t);best=i}});return best<0?NaN:y[best]}
 function opt(){
-  return {lay:document.querySelector('input[name=lay]:checked').value,chem:$('chem').checked,qn:{tg:$('lqtg').value,dtg:$('lqdtg').value,dta:$('lqdta').value,temp:$('lqtemp').value},multi:$('multi').checked,mgap:toNum($('mgap').value),xq:$('xq').value,yrng:$('yrng').value,cmode:$('cmode').value,mk:$('mk').value,mkn:toNum($('mkn').value),ys:$('yv').value.split(',').filter(Boolean),dtgu:$('dtgu').value,gsm:toNum($('gsm').value)||1,basis:$('basis').value,
+  return {lay:document.querySelector('input[name=lay]:checked').value,chem:$('chem').checked,qn:{tg:$('lqtg').value,dtg:$('lqdtg').value,dta:$('lqdta').value},multi:$('multi').checked,mgap:toNum($('mgap').value),xq:$('xq').value,yrng:$('yrng').value,cmode:$('cmode').value,mk:$('mk').value,mkn:toNum($('mkn').value),ys:$('yv').value.split(',').filter(Boolean),dtgu:$('dtgu').value,gsm:toNum($('gsm').value)||1,basis:$('basis').value,
     b1:toNum($('b1').value),b2:toNum($('b2').value),grid:$('grid').checked,exo:$('exo').checked,
     xmin:toNum($('xmin').value),xmax:toNum($('xmax').value),maxpt:Math.max(200,toNum($('maxpt').value)||4000),
     tgmode:$('tgmode').value,tref:toNum($('tref').value),dsm:toNum($('dsm').value)||1,doff:toNum($('doff').value)||0,dinv:$('dinv').checked,dbase:$('dbase').checked,M:toNum($('mm').value),
@@ -477,7 +477,7 @@ function build(o){
       L['yaxis'+ax]={...axisBase(o,QL(o,p)),domain:[top-h,top],anchor:'x'+ax};amap[p]='yaxis'+ax;
       L['xaxis'+ax]={...axisBase(o,k===n-1?o.lx:''),mirror:true,anchor:'y'+ax,matches:k?'x':undefined,showticklabels:k===n-1,range:k?undefined:xr};
       Ps.forEach(({s,P},i)=>{const y=P[p];if(!y||!qOn(s,o.view,p))return;
-        traces.push({type:'scatter',mode:'lines',x:P.x,y,xaxis:'x'+ax,yaxis:'y'+ax,name:LG(o,s),meta:{i,p},legendgroup:'g'+i,showlegend:!traces.some(t=>t.legendgroup==='g'+i),
+        traces.push({type:'scatter',mode:'lines',x:P.x,y,xaxis:'x'+ax,yaxis:'y'+ax,name:LG(o,s),meta:{i,p},legendgroup:'g'+i,showlegend:p!=='temp'&&!traces.some(t=>t.legendgroup==='g'+i&&t.showlegend), /* 温度は凡例に出さない */
           line:line(i,p),...mk(y,i,SYM[i%SYM.length],s.color),hovertemplate:NM(o,s.name)+' '+(QN[p]||esc(p.slice(2)))+': '+hv+'<extra></extra>'})});
       if(p==='dta'&&o.exo)L.annotations.push({xref:'x'+ax+' domain',yref:'y'+ax+' domain',x:0.02,y:0.97,xanchor:'left',yanchor:'top',showarrow:false,text:'↑\u2009Exo.',font:{size:o.fs-1}});
     });
@@ -490,7 +490,7 @@ function build(o){
       const qc=one&&col?(QCC[p]||'#CC79A7'):null;
       amap[p]='yaxis'+ax;L['yaxis'+ax]={...axisBase(o,QL(o,p)),mirror:false,color:'#000',linecolor:'#000',tickcolor:'#000',...(k?{overlaying:'y'}:{}),...(k===1?{side:'right'}:{}),...(k===2?{side:'right',anchor:'free',position:1}:{}),...(k===3?{side:'left',anchor:'free',position:0}:{})};
       Ps.forEach(({s,P},i)=>{const y=P[p];if(!y||!qOn(s,o.view,p))return;
-        traces.push({type:'scatter',mode:'lines',x:P.x,y,yaxis:'y'+ax,meta:{i,p},name:LG(o,s)+' '+QLG(o,p),
+        traces.push({type:'scatter',mode:'lines',x:P.x,y,yaxis:'y'+ax,meta:{i,p},name:LG(o,s)+' '+QLG(o,p),showlegend:p!=='temp',
           line:{color:qc||s.color,width:1.5,dash:one&&col?'solid':QD[k]},...mk(y,one?k:i,SYM[(one?k:i)%SYM.length],qc||s.color),hovertemplate:NM(o,s.name)+' '+(QN[p]||esc(p.slice(2)))+': '+hv+'<extra></extra>'})})});
     if(use.length===1)L.yaxis.mirror=true;
     if(o.exo){const k=use.indexOf('dta');if(k>=0){const A=L['yaxis'+(k?k+1:'')];A.title.text+='　↑ Exo.'}} // 重ね図ではデータと重ならないよう軸ラベルに付ける
@@ -770,7 +770,7 @@ $('bcopy').onclick=()=>{const t=['試料名\tTG(T1)\tTG(T2)\t減少量\t減少�
   navigator.clipboard?.writeText(t).then(()=>toast('ok','結果をコピーした','Excel に貼り付けできる'),()=>toast('err','コピーできなかった',''))};
 
 /* ---------- inputs & persistence ---------- */
-const keys=['lqtg','lqdtg','lqdta','lqtemp','multi','mgap','chem','cmode','mk','mkn','tst','b1','b2','bhi','basis','gsm','enc','grid','exo','maxpt','tref','dsm','doff','dinv','mm','gk','ldta','fs','t1','t2','ew','eh','ltemp'];
+const keys=['lqtg','lqdtg','lqdta','multi','mgap','chem','cmode','mk','mkn','tst','b1','b2','bhi','basis','gsm','enc','grid','exo','maxpt','tref','dsm','doff','dinv','mm','gk','ldta','fs','t1','t2','ew','eh','ltemp'];
 const vkeys=['xq','yv','yrng','dtgu','xmin','xmax','tgmode','dbase','lx','ltg','ldtg']; // 図ごとに別々に持つ設定
 const VDEF={tpd:{lay:'stack',xq:'temp',yv:'tg,dtg,dta',yrng:'{}',dtgu:'mol',xmin:'',xmax:'',tgmode:'pct0',dbase:false,lx:'Temperature / °C',ltg:'Weight / %',ldtg:'CO<sub>2</sub> desorption rate / µmol g<sup>−1</sup> °C<sup>−1</sup>'},
   all:{lay:'stack',xq:'time',yv:'tg,dta,temp',yrng:'{}',dtgu:'raw',xmin:'',xmax:'',tgmode:'zero0',dbase:false,lx:'Time / min',ltg:'Weight change / %',ldtg:'DTG / % min<sup>−1</sup>'}};
