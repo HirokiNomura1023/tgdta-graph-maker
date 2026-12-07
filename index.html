@@ -140,15 +140,16 @@ dialog img{max-width:100%;display:block;margin:10px 0;background:#fff}
       <label class="row">表示点数の上限 <input type="text" inputmode="decimal" id="maxpt" value="4000" min="200" step="500"></label>
     </div>
     <div class="tp" data-p="proc" hidden>
+      <label class="chk"><input type="checkbox" id="nc" checked>ノイズ補正（Savitzky–Golay 法）</label>
       <h3>TG</h3>
       <label class="row">縦軸 <select id="tgmode"><option value="pct0">残存率 %（開始 = 100）</option><option value="pctT">残存率 %（基準温度 = 100）</option><option value="zero0">変化量（開始 = 0）</option><option value="zeroT">変化量（基準温度 = 0）</option><option value="raw">生値</option></select></label>
       <label class="row">基準温度 <input type="text" inputmode="decimal" id="tref" value="150"></label>
+      <label class="row">平滑化（点） <input type="text" inputmode="decimal" id="tsm" value="15"></label>
       <h3>DTG</h3>
       <label class="row">縦軸 <select id="dtgu"><option value="mol">CO₂ 脱離速度</option><option value="neg">−d(TG)/dX</option><option value="raw">d(TG)/dX</option></select></label>
-      <label class="row">平滑化（点） <input type="text" inputmode="decimal" id="gsm" value="15" min="1" step="2"></label>
-      <label class="row">差分幅（±点） <input type="text" inputmode="decimal" id="gk" value="10" min="1"></label>
+      <label class="row">平滑化（点） <input type="text" inputmode="decimal" id="gsm" value="41"></label>
       <h3>DTA</h3>
-      <label class="row">平滑化（点） <input type="text" inputmode="decimal" id="dsm" value="1" min="1" step="2"></label>
+      <label class="row">平滑化（点） <input type="text" inputmode="decimal" id="dsm" value="15"></label>
       <label class="row">試料間オフセット <input type="text" inputmode="decimal" id="doff" value="0" step="any"></label>
       <label class="chk"><input type="checkbox" id="dinv">符号を反転</label>
       <label class="chk"><input type="checkbox" id="dbase">ベースライン補正（両端を結ぶ直線）</label>
@@ -331,6 +332,18 @@ const DB={open:()=>new Promise((res,rej)=>{const r=indexedDB.open('tgdta',1);r.o
 let saveT=0;function persist(){if(isSample)return;clearTimeout(saveT);saveT=setTimeout(()=>{try{DB.put(S).catch(()=>{})}catch(e){}},500)}
 
 /* ---------- processing ---------- */
+/* ノイズ補正：局所 2 次多項式の最小二乗当てはめ（Savitzky–Golay と同じ考え方。温度の刻みが不均一でも使える）
+   w 点の窓で値と傾きを求める。端では窓を内側へずらすので、端の跳ねが出にくい */
+function lpq(x,y,w){const n=y.length,val=new Array(n).fill(NaN),der=new Array(n).fill(NaN);w=Math.max(3,Math.floor(w)|1);const h=(w-1)/2;
+  for(let i=0;i<n;i++){if(!isFinite(x[i]))continue;let a=Math.max(0,Math.min(i-h,n-w)),b=Math.min(n-1,a+w-1);
+    let S0=0,S1=0,S2=0,S3=0,S4=0,T0=0,T1=0,T2=0;
+    for(let j=a;j<=b;j++){const yj=y[j],t=x[j]-x[i];if(!isFinite(yj)||!isFinite(t))continue;const t2=t*t;S0++;S1+=t;S2+=t2;S3+=t2*t;S4+=t2*t2;T0+=yj;T1+=yj*t;T2+=yj*t2}
+    if(S0<3)continue;
+    const D=S0*(S2*S4-S3*S3)-S1*(S1*S4-S3*S2)+S2*(S1*S3-S2*S2);if(!D)continue;
+    val[i]=(T0*(S2*S4-S3*S3)-S1*(T1*S4-S3*T2)+S2*(T1*S3-S2*T2))/D;
+    der[i]=(S0*(T1*S4-T2*S3)-T0*(S1*S4-S3*S2)+S2*(S1*T2-T1*S2))/D}
+  return {val,der}}
+const smooth=(x,y,w)=>w>=3?lpq(x,y,w).val:y.slice();
 function movavg(a,w){w=Math.max(1,Math.floor(w));if(w<2)return a.slice();const h=Math.floor(w/2),o=new Array(a.length);
   for(let i=0;i<a.length;i++){let s=0,c=0;for(let j=i-h;j<=i+h;j++){if(j>=0&&j<a.length&&isFinite(a[j])){s+=a[j];c++}}o[i]=c?s/c:NaN}return o}
 function interp(x,y,t){let best=-1;for(let i=0;i<x.length-1;i++){const a=x[i],b=x[i+1];if((a-t)*(b-t)<=0&&a!==b){const v=y[i]+(y[i+1]-y[i])*(t-a)/(b-a);if(isFinite(v))return v}}
@@ -339,8 +352,8 @@ function opt(){
   return {lay:document.querySelector('input[name=lay]:checked').value,chem:$('chem').checked,qn:{tg:$('lqtg').value,dtg:$('lqdtg').value,dta:$('lqdta').value},multi:$('multi').checked,mgap:toNum($('mgap').value),xq:$('xq').value,yrng:$('yrng').value,cmode:$('cmode').value,mk:$('mk').value,mkn:toNum($('mkn').value),ys:$('yv').value.split(',').filter(Boolean),dtgu:$('dtgu').value,gsm:toNum($('gsm').value)||1,basis:$('basis').value,
     b1:toNum($('b1').value),b2:toNum($('b2').value),grid:$('grid').checked,exo:$('exo').checked,
     xmin:toNum($('xmin').value),xmax:toNum($('xmax').value),maxpt:Math.max(200,toNum($('maxpt').value)||4000),
-    tgmode:$('tgmode').value,tref:toNum($('tref').value),dsm:toNum($('dsm').value)||1,doff:toNum($('doff').value)||0,dinv:$('dinv').checked,dbase:$('dbase').checked,M:toNum($('mm').value),
-    gk:Math.max(1,toNum($('gk').value)||10),lx:$('lx').value,ltg:$('ltg').value,ldta:$('ldta').value,ldtg:$('ldtg').value,fs:toNum($('fs').value)||16,
+    tgmode:$('tgmode').value,tref:toNum($('tref').value),dsm:toNum($('dsm').value)||1,tsm:toNum($('tsm').value)||1,nc:$('nc').checked,doff:toNum($('doff').value)||0,dinv:$('dinv').checked,dbase:$('dbase').checked,M:toNum($('mm').value),
+lx:$('lx').value,ltg:$('ltg').value,ldta:$('ldta').value,ldtg:$('ldtg').value,fs:toNum($('fs').value)||16,
     t1:toNum($('t1').value),t2:toNum($('t2').value),tst:toNum($('tst').value),bhi:toNum($('bhi').value),view:VIEW,ltemp:$('ltemp').value};
 }
 const tOn=(s,v)=>s.tshow?!!s.tshow[v]:v==='all'; // 旧版の温度グラフ設定（移行用）
@@ -396,18 +409,19 @@ function proc(s,o,idx){
   const ext={};qsOf(s,o.view).filter(k=>k.startsWith('c:')).forEach(k=>{const j=s.names.indexOf(k.slice(2));if(j>=0)ext[k]=keep.map(i=>s.cols[j][i])});
   let tg=T?keep.map(i=>T[i]):null,dta=D?keep.map(i=>D[i]):null,dtg=null;const raw=tg;
   const pct=tgPct(s);
+  if(tg&&o.nc&&o.tsm>=3)tg=smooth(x,tg,o.tsm); // 表示用の TG だけ平滑化（塩基量などの計算は元データ）
   if(tg){ // % と mg が混ざっても同じ物差しになるよう、質量に直してから比べる
     const M_=v=>massAt(s,v),W0=Weff(s);
     if(o.tgmode==='pct0'){const w0=M_(tg.find(isFinite));tg=tg.map(v=>M_(v)/w0*100)}
     else if(o.tgmode==='pctT'){const w0=M_(interp(rx,tg,o.tref));tg=tg.map(v=>M_(v)/w0*100)}
     else if(o.tgmode==='zero0'){const m0=M_(tg.find(isFinite));tg=tg.map(v=>(M_(v)-m0)/W0*100)} // 仕込み重量に対する %
     else if(o.tgmode==='zeroT'){const m0=M_(interp(rx,tg,o.tref));tg=tg.map(v=>(M_(v)-m0)/W0*100)}
-    const src=movavg(o.dtgu==='mol'?raw.map(v=>massAt(s,v)):tg,o.gsm),k=o.gk;
-    dtg=src.map((_,i)=>{const a=Math.max(0,i-k),b=Math.min(src.length-1,i+k);const dx=x[b]-x[a];return dx?(src[b]-src[a])/dx:NaN});
+    const src=o.dtgu==='mol'?raw.map(v=>massAt(s,v)):tg;
+    dtg=lpq(x,src,o.nc?Math.max(5,o.gsm):5).der; // 窓の中で 2 次式を当てはめた傾き = 微分
     if(o.dtgu==='neg')dtg=dtg.map(v=>-v);
     else if(o.dtgu==='mol'){const mb=basisMass(s,o);dtg=dtg.map(v=>-v/o.M*1e6/mb)} // mg/X → µmol g⁻¹ X⁻¹
   }
-  if(dta){dta=movavg(dta,o.dsm);if(o.dinv)dta=dta.map(v=>-v);
+  if(dta){dta=o.nc?smooth(x,dta,o.dsm):dta;if(o.dinv)dta=dta.map(v=>-v);
     if(o.dbase){ // 表示範囲の両端（各 10 点平均）を結ぶ直線を差し引く
       const lo=isFinite(o.xmin)?o.xmin:-Infinity,hi=isFinite(o.xmax)?o.xmax:Infinity;
       const id=[];x.forEach((v,i)=>{if(v>=lo&&v<=hi&&isFinite(dta[i]))id.push(i)});
@@ -772,7 +786,7 @@ $('bcopy').onclick=()=>{const t=['試料名\tTG(T1)\tTG(T2)\t減少量\t減少�
   navigator.clipboard?.writeText(t).then(()=>toast('ok','結果をコピーした','Excel に貼り付けできる'),()=>toast('err','コピーできなかった',''))};
 
 /* ---------- inputs & persistence ---------- */
-const keys=['lqtg','lqdtg','lqdta','multi','mgap','chem','cmode','mk','mkn','tst','b1','b2','bhi','basis','gsm','enc','grid','exo','maxpt','tref','dsm','doff','dinv','mm','gk','ldta','fs','t1','t2','ew','eh','ltemp'];
+const keys=['lqtg','lqdtg','lqdta','multi','mgap','chem','cmode','mk','mkn','tst','b1','b2','bhi','basis','gsm','enc','grid','exo','maxpt','tref','dsm','doff','dinv','mm','nc','tsm','ldta','fs','t1','t2','ew','eh','ltemp'];
 const vkeys=['xq','yv','yrng','dtgu','xmin','xmax','tgmode','dbase','lx','ltg','ldtg']; // 図ごとに別々に持つ設定
 const VDEF={tpd:{lay:'stack',xq:'temp',yv:'tg,dtg,dta',yrng:'{}',dtgu:'mol',xmin:'',xmax:'',tgmode:'pct0',dbase:false,lx:'Temperature / °C',ltg:'Weight / %',ldtg:'CO<sub>2</sub> desorption rate / µmol g<sup>−1</sup> °C<sup>−1</sup>'},
   all:{lay:'stack',xq:'time',yv:'tg,dta,temp',yrng:'{}',dtgu:'raw',xmin:'',xmax:'',tgmode:'zero0',dbase:false,lx:'Time / min',ltg:'Weight change / %',ldtg:'DTG / % min<sup>−1</sup>'}};
@@ -782,6 +796,7 @@ const setV=d=>{vkeys.forEach(k=>{const e=$(k);if(k in d){if(e.type==='checkbox')
 function save(){try{VS[VIEW]=getV();const d={view:VIEW,VS};keys.forEach(k=>{const e=$(k);d[k]=e.type==='checkbox'?e.checked:e.value});localStorage.setItem('tgdta-set3',JSON.stringify(d))}catch(e){}}
 try{const d=JSON.parse(localStorage.getItem('tgdta-set3')||'null');if(d){keys.forEach(k=>{const e=$(k);if(k in d){if(e.type==='checkbox')e.checked=d[k];else e.value=d[k]}});
   if(d.VS){Object.assign(VS.tpd,d.VS.tpd);Object.assign(VS.all,d.VS.all)}}}catch(e){}
+if($('gsm').value==='15')$('gsm').value='41';if($('dsm').value==='1')$('dsm').value='15'; // 旧既定値からノイズ補正の既定値へ
 function yOpts(){ // 選べる量：全試料の和集合（TG・DTG・DTA・割り当てていない列・温度）
   const m=new Map();S.forEach(s=>qAvail(s).forEach(([k,l])=>{if(!m.has(k))m.set(k,l)}));
   const ks=[...m.keys()],ex=ks.filter(k=>k.startsWith('c:'));return QORD.filter(k=>m.has(k)).concat(ex,m.has('temp')?['temp']:[]).map(k=>[k,m.get(k)])}
