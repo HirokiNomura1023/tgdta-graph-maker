@@ -26,6 +26,7 @@ aside{display:flex;flex-direction:column}aside .set{flex:1}
 .stabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:-4px 0 12px}
 .stabs button{background:transparent;color:var(--ink);border:1px solid var(--line);padding:6px 4px;min-height:36px;font-size:15px}
 .stabs button[aria-selected=true]{background:var(--blue);color:var(--bink);border-color:var(--blue)}
+.prr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:0 0 4px}.prr label{font-size:13px;color:var(--sub)}.prr input{width:100%!important}
 .lq{display:grid;grid-template-columns:1fr 1fr;gap:4px 8px}.lq input{width:100%}
 .lab label{display:block;font-size:13px;color:var(--sub)}.lab input{display:block}
 h2{font-size:18px;margin:0 0 10px}
@@ -146,6 +147,9 @@ dialog img{max-width:100%;display:block;margin:10px 0;background:#fff}
       <label class="row">縦軸 <select id="tgmode"><option value="pct0">残存率 %（開始 = 100）</option><option value="pctT">残存率 %（基準温度 = 100）</option><option value="zero0">変化量（開始 = 0）</option><option value="zeroT">変化量（基準温度 = 0）</option><option value="raw">生値</option></select></label>
       <label class="row">基準温度 <input type="text" inputmode="decimal" id="tref" value="150"></label>
       <label class="row">平滑化（点） <input type="text" inputmode="decimal" id="tsm" value="31"></label>
+      <label class="chk"><input type="checkbox" id="prs" checked>範囲を指定して平滑化</label>
+      <div class="prr"><label>開始 ℃<input type="text" inputmode="decimal" id="pra" value="200"></label><label>終了 ℃<input type="text" inputmode="decimal" id="prb" value="300"></label><label>点数<input type="text" inputmode="decimal" id="prw" value="81"></label></div>
+      <label class="chk"><input type="checkbox" id="prc" checked>塩基量・重量減少量の計算にも使う</label>
       <h3>DTG</h3>
       <label class="row">縦軸 <select id="dtgu"><option value="mol">CO₂ 脱離速度</option><option value="neg">−d(TG)/dX</option><option value="raw">d(TG)/dX</option></select></label>
       <label class="row">平滑化（点） <input type="text" inputmode="decimal" id="gsm" value="81"></label>
@@ -353,7 +357,7 @@ function opt(){
   return {lay:document.querySelector('input[name=lay]:checked').value,chem:$('chem').checked,qn:{tg:$('lqtg').value,dtg:$('lqdtg').value,dta:$('lqdta').value},multi:$('multi').checked,mgap:toNum($('mgap').value),xq:$('xq').value,yrng:$('yrng').value,cmode:$('cmode').value,mk:$('mk').value,mkn:toNum($('mkn').value),ys:$('yv').value.split(',').filter(Boolean),dtgu:$('dtgu').value,gsm:toNum($('gsm').value)||1,basis:$('basis').value,
     b1:toNum($('b1').value),b2:toNum($('b2').value),grid:$('grid').checked,exo:$('exo').checked,
     xmin:toNum($('xmin').value),xmax:toNum($('xmax').value),maxpt:Math.max(200,toNum($('maxpt').value)||4000),
-    tgmode:$('tgmode').value,tref:toNum($('tref').value),dsm:toNum($('dsm').value)||1,tsm:toNum($('tsm').value)||1,nc:$('nc').checked,doff:toNum($('doff').value)||0,dinv:$('dinv').checked,dbase:$('dbase').checked,M:toNum($('mm').value),
+    tgmode:$('tgmode').value,tref:toNum($('tref').value),dsm:toNum($('dsm').value)||1,tsm:toNum($('tsm').value)||1,prs:$('prs').checked,pra:toNum($('pra').value),prb:toNum($('prb').value),prw:toNum($('prw').value)||81,prc:$('prc').checked,nc:$('nc').checked,doff:toNum($('doff').value)||0,dinv:$('dinv').checked,dbase:$('dbase').checked,M:toNum($('mm').value),
 lx:$('lx').value,ltg:$('ltg').value,ldta:$('ldta').value,ldtg:$('ldtg').value,fs:toNum($('fs').value)||16,
     t1:toNum($('t1').value),t2:toNum($('t2').value),tst:toNum($('tst').value),bhi:toNum($('bhi').value),view:VIEW,ltemp:$('ltemp').value};
 }
@@ -408,7 +412,11 @@ function proc(s,o,idx){
   const temp=s.cols[s.x]?keep.map(i=>s.cols[s.x][i]):null;
   const rx=temp||x; // 基準温度の検索は温度列で行う
   const ext={};qsOf(s,o.view).filter(k=>k.startsWith('c:')).forEach(k=>{const j=s.names.indexOf(k.slice(2));if(j>=0)ext[k]=keep.map(i=>s.cols[j][i])});
-  let tg=T?keep.map(i=>T[i]):null,dta=D?keep.map(i=>D[i]):null,dtg=null;const raw=tg;
+  let tg=T?keep.map(i=>T[i]):null,dta=D?keep.map(i=>D[i]):null,dtg=null;let raw=tg;
+  if(tg&&o.prs&&isFinite(o.pra)&&isFinite(o.prb)&&o.prb>o.pra){ // 指定した温度範囲の TG だけ強く平滑化（端は 5 ℃かけてなめらかにつなぐ）
+    const S2=smooth(x,tg,o.prw),lo=o.pra,hi=o.prb,e=5;
+    const ps=tg.map((v,i)=>{const t=rx[i];if(!isFinite(t)||!isFinite(S2[i]))return v;const w=t<lo-e||t>hi+e?0:t<lo?(t-lo+e)/e:t>hi?(hi+e-t)/e:1;return v+(S2[i]-v)*w});
+    tg=ps;if(o.prc)raw=ps}
   const pct=tgPct(s);
   if(tg&&o.nc&&o.tsm>=3)tg=smooth(x,tg,o.tsm); // 表示用の TG だけ平滑化（塩基量などの計算は元データ）
   if(tg){ // % と mg が混ざっても同じ物差しになるよう、質量に直してから比べる
@@ -787,7 +795,7 @@ $('bcopy').onclick=()=>{const t=['試料名\tTG(T1)\tTG(T2)\t減少量\t減少�
   navigator.clipboard?.writeText(t).then(()=>toast('ok','結果をコピーした','Excel に貼り付けできる'),()=>toast('err','コピーできなかった',''))};
 
 /* ---------- inputs & persistence ---------- */
-const keys=['lqtg','lqdtg','lqdta','multi','mgap','chem','cmode','mk','mkn','tst','b1','b2','bhi','basis','gsm','enc','grid','exo','maxpt','tref','dsm','doff','dinv','mm','nc','tsm','ldta','fs','t1','t2','ew','eh','ltemp'];
+const keys=['lqtg','lqdtg','lqdta','multi','mgap','chem','cmode','mk','mkn','tst','b1','b2','bhi','basis','gsm','enc','grid','exo','maxpt','tref','dsm','doff','dinv','mm','nc','tsm','prs','pra','prb','prw','prc','ldta','fs','t1','t2','ew','eh','ltemp'];
 const vkeys=['xq','yv','yrng','dtgu','xmin','xmax','tgmode','dbase','lx','ltg','ldtg']; // 図ごとに別々に持つ設定
 const VDEF={tpd:{lay:'stack',xq:'temp',yv:'tg,dtg,dta',yrng:'{}',dtgu:'mol',xmin:'',xmax:'',tgmode:'pct0',dbase:false,lx:'Temperature / °C',ltg:'Weight / %',ldtg:'CO<sub>2</sub> desorption rate / µmol g<sup>−1</sup> °C<sup>−1</sup>'},
   all:{lay:'stack',xq:'time',yv:'tg,dta,temp',yrng:'{}',dtgu:'raw',xmin:'',xmax:'',tgmode:'zero0',dbase:false,lx:'Time / min',ltg:'Weight change / %',ldtg:'DTG / % min<sup>−1</sup>'}};
