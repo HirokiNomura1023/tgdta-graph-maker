@@ -141,15 +141,16 @@ dialog img{max-width:100%;display:block;margin:10px 0;background:#fff}
     </div>
     <div class="tp" data-p="proc" hidden>
       <label class="chk"><input type="checkbox" id="nc" checked>ノイズ補正（Savitzky–Golay 法）</label>
+      <label class="row">補正の強さ <select id="ncp"><option value="weak">弱</option><option value="mid">中</option><option value="strong" selected>強</option><option value="max">最強</option><option value="custom">個別に設定</option></select></label>
       <h3>TG</h3>
       <label class="row">縦軸 <select id="tgmode"><option value="pct0">残存率 %（開始 = 100）</option><option value="pctT">残存率 %（基準温度 = 100）</option><option value="zero0">変化量（開始 = 0）</option><option value="zeroT">変化量（基準温度 = 0）</option><option value="raw">生値</option></select></label>
       <label class="row">基準温度 <input type="text" inputmode="decimal" id="tref" value="150"></label>
-      <label class="row">平滑化（点） <input type="text" inputmode="decimal" id="tsm" value="15"></label>
+      <label class="row">平滑化（点） <input type="text" inputmode="decimal" id="tsm" value="31"></label>
       <h3>DTG</h3>
       <label class="row">縦軸 <select id="dtgu"><option value="mol">CO₂ 脱離速度</option><option value="neg">−d(TG)/dX</option><option value="raw">d(TG)/dX</option></select></label>
-      <label class="row">平滑化（点） <input type="text" inputmode="decimal" id="gsm" value="41"></label>
+      <label class="row">平滑化（点） <input type="text" inputmode="decimal" id="gsm" value="81"></label>
       <h3>DTA</h3>
-      <label class="row">平滑化（点） <input type="text" inputmode="decimal" id="dsm" value="15"></label>
+      <label class="row">平滑化（点） <input type="text" inputmode="decimal" id="dsm" value="31"></label>
       <label class="row">試料間オフセット <input type="text" inputmode="decimal" id="doff" value="0" step="any"></label>
       <label class="chk"><input type="checkbox" id="dinv">符号を反転</label>
       <label class="chk"><input type="checkbox" id="dbase">ベースライン補正（両端を結ぶ直線）</label>
@@ -796,7 +797,13 @@ const setV=d=>{vkeys.forEach(k=>{const e=$(k);if(k in d){if(e.type==='checkbox')
 function save(){try{VS[VIEW]=getV();const d={view:VIEW,VS};keys.forEach(k=>{const e=$(k);d[k]=e.type==='checkbox'?e.checked:e.value});localStorage.setItem('tgdta-set3',JSON.stringify(d))}catch(e){}}
 try{const d=JSON.parse(localStorage.getItem('tgdta-set3')||'null');if(d){keys.forEach(k=>{const e=$(k);if(k in d){if(e.type==='checkbox')e.checked=d[k];else e.value=d[k]}});
   if(d.VS){Object.assign(VS.tpd,d.VS.tpd);Object.assign(VS.all,d.VS.all)}}}catch(e){}
-if($('gsm').value==='15')$('gsm').value='41';if($('dsm').value==='1')$('dsm').value='15'; // 旧既定値からノイズ補正の既定値へ
+const NCP={weak:[9,21,9],mid:[15,41,15],strong:[31,81,31],max:[51,121,51]}; // [TG, DTG, DTA] の窓の点数
+if(['15','41'].includes($('gsm').value)&&!localStorage.getItem('tgdta-ncp')){$('ncp').value='strong'} // 旧既定値からは「強」へ
+function applyNcp(){const v=NCP[$('ncp').value];if(!v)return;[$('tsm').value,$('gsm').value,$('dsm').value]=v.map(String)}
+try{const sv=localStorage.getItem('tgdta-ncp');if(sv)$('ncp').value=sv}catch(e){}
+applyNcp();
+$('ncp').addEventListener('change',()=>{applyNcp();try{localStorage.setItem('tgdta-ncp',$('ncp').value)}catch(e){}draw()});
+['tsm','gsm','dsm'].forEach(k=>$(k).addEventListener('input',()=>{$('ncp').value='custom';try{localStorage.setItem('tgdta-ncp','custom')}catch(e){}}));
 function yOpts(){ // 選べる量：全試料の和集合（TG・DTG・DTA・割り当てていない列・温度）
   const m=new Map();S.forEach(s=>qAvail(s).forEach(([k,l])=>{if(!m.has(k))m.set(k,l)}));
   const ks=[...m.keys()],ex=ks.filter(k=>k.startsWith('c:'));return QORD.filter(k=>m.has(k)).concat(ex,m.has('temp')?['temp']:[]).map(k=>[k,m.get(k)])}
