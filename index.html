@@ -141,6 +141,7 @@ dialog img{max-width:100%;display:block;margin:10px 0;background:#fff}
       <label class="row">表示点数の上限 <input type="text" inputmode="decimal" id="maxpt" value="4000" min="200" step="500"></label>
     </div>
     <div class="tp" data-p="proc" hidden>
+      <label class="chk"><input type="checkbox" id="exj" checked>除外した時間を詰めて線をつなぐ</label>
       <label class="chk"><input type="checkbox" id="nc" checked>ノイズ補正（Savitzky–Golay 法）</label>
       <label class="row">補正の強さ <select id="ncp"><option value="weak">弱</option><option value="mid">中</option><option value="strong" selected>強</option><option value="max">最強</option><option value="custom">個別に設定</option></select></label>
       <h3>TG</h3>
@@ -340,16 +341,17 @@ let saveT=0;function persist(){if(isSample)return;clearTimeout(saveT);saveT=setT
 /* ---------- processing ---------- */
 /* ノイズ補正：局所 2 次多項式の最小二乗当てはめ（Savitzky–Golay と同じ考え方。温度の刻みが不均一でも使える）
    w 点の窓で値と傾きを求める。端では窓を内側へずらすので、端の跳ねが出にくい */
-function lpq(x,y,w){const n=y.length,val=new Array(n).fill(NaN),der=new Array(n).fill(NaN);w=Math.max(3,Math.floor(w)|1);const h=(w-1)/2;
+function lpq(x,y,w,g){ // g: つないだ区間の番号（違う区間の点は当てはめに使わない）
+ const n=y.length,val=new Array(n).fill(NaN),der=new Array(n).fill(NaN);w=Math.max(3,Math.floor(w)|1);const h=(w-1)/2;
   for(let i=0;i<n;i++){if(!isFinite(x[i]))continue;let a=Math.max(0,Math.min(i-h,n-w)),b=Math.min(n-1,a+w-1);
     let S0=0,S1=0,S2=0,S3=0,S4=0,T0=0,T1=0,T2=0;
-    for(let j=a;j<=b;j++){const yj=y[j],t=x[j]-x[i];if(!isFinite(yj)||!isFinite(t))continue;const t2=t*t;S0++;S1+=t;S2+=t2;S3+=t2*t;S4+=t2*t2;T0+=yj;T1+=yj*t;T2+=yj*t2}
+    for(let j=a;j<=b;j++){if(g&&g[j]!==g[i])continue;const yj=y[j],t=x[j]-x[i];if(!isFinite(yj)||!isFinite(t))continue;const t2=t*t;S0++;S1+=t;S2+=t2;S3+=t2*t;S4+=t2*t2;T0+=yj;T1+=yj*t;T2+=yj*t2}
     if(S0<3)continue;
     const D=S0*(S2*S4-S3*S3)-S1*(S1*S4-S3*S2)+S2*(S1*S3-S2*S2);if(!D)continue;
     val[i]=(T0*(S2*S4-S3*S3)-S1*(T1*S4-S3*T2)+S2*(T1*S3-S2*T2))/D;
     der[i]=(S0*(T1*S4-T2*S3)-T0*(S1*S4-S3*S2)+S2*(S1*T2-T1*S2))/D}
   return {val,der}}
-const smooth=(x,y,w)=>w>=3?lpq(x,y,w).val:y.slice();
+const smooth=(x,y,w,g)=>w>=3?lpq(x,y,w,g).val:y.slice();
 function movavg(a,w){w=Math.max(1,Math.floor(w));if(w<2)return a.slice();const h=Math.floor(w/2),o=new Array(a.length);
   for(let i=0;i<a.length;i++){let s=0,c=0;for(let j=i-h;j<=i+h;j++){if(j>=0&&j<a.length&&isFinite(a[j])){s+=a[j];c++}}o[i]=c?s/c:NaN}return o}
 function interp(x,y,t){let best=-1;for(let i=0;i<x.length-1;i++){const a=x[i],b=x[i+1];if((a-t)*(b-t)<=0&&a!==b){const v=y[i]+(y[i+1]-y[i])*(t-a)/(b-a);if(isFinite(v))return v}}
@@ -358,7 +360,7 @@ function opt(){
   return {lay:document.querySelector('input[name=lay]:checked').value,chem:$('chem').checked,qn:{tg:$('lqtg').value,dtg:$('lqdtg').value,dta:$('lqdta').value},multi:$('multi').checked,mgap:toNum($('mgap').value),xq:$('xq').value,yrng:$('yrng').value,cmode:$('cmode').value,mk:$('mk').value,mkn:toNum($('mkn').value),ys:$('yv').value.split(',').filter(Boolean),dtgu:$('dtgu').value,gsm:toNum($('gsm').value)||1,basis:$('basis').value,
     b1:toNum($('b1').value),b2:toNum($('b2').value),grid:$('grid').checked,exo:$('exo').checked,
     xmin:toNum($('xmin').value),xmax:toNum($('xmax').value),maxpt:Math.max(200,toNum($('maxpt').value)||4000),
-    tgmode:$('tgmode').value,tref:toNum($('tref').value),dsm:toNum($('dsm').value)||1,tsm:toNum($('tsm').value)||1,prs:$('prs').checked,prm:$('prm').value,pra:toNum($('pra').value),prb:toNum($('prb').value),prw:toNum($('prw').value)||81,prc:$('prc').checked,nc:$('nc').checked,doff:toNum($('doff').value)||0,dinv:$('dinv').checked,dbase:$('dbase').checked,M:toNum($('mm').value),
+    tgmode:$('tgmode').value,tref:toNum($('tref').value),dsm:toNum($('dsm').value)||1,tsm:toNum($('tsm').value)||1,prs:$('prs').checked,prm:$('prm').value,pra:toNum($('pra').value),prb:toNum($('prb').value),prw:toNum($('prw').value)||81,prc:$('prc').checked,nc:$('nc').checked,exj:$('exj').checked,doff:toNum($('doff').value)||0,dinv:$('dinv').checked,dbase:$('dbase').checked,M:toNum($('mm').value),
 lx:$('lx').value,ltg:$('ltg').value,ldta:$('ldta').value,ldtg:$('ldtg').value,fs:toNum($('fs').value)||16,
     t1:toNum($('t1').value),t2:toNum($('t2').value),tst:toNum($('tst').value),bhi:toNum($('bhi').value),view:VIEW,ltemp:$('ltemp').value};
 }
@@ -410,15 +412,19 @@ function proc(s,o,idx){
       if(Tc[i]<=o.tst&&after>=o.tst+100){j=i;break}
       if(Tc[i]>after)after=Tc[i]}
     if(j>=0&&j<b)a=j+1}
-  const keep=[];for(let i=a;i<=b;i++)if(isFinite(X[i]))keep.push(i);
-  const x=keep.map(i=>X[i]);
+  let keep=[];for(let i=a;i<=b;i++)if(isFinite(X[i]))keep.push(i);
+  const exR=exRanges(s.excl),Tm=s.t>=0?s.cols[s.t]:null,inEx=i=>Tm&&exR.some(([a2,b2])=>Tm[i]>=a2&&Tm[i]<=b2);
+  const join=exR.length&&Tm&&o.exj;if(join)keep=keep.filter(i=>!inEx(i)); // 詰める：除外した点を取り除き、前後をつなぐ
+  const sh=i=>join&&xi===s.t?exR.reduce((acc,[a2,b2])=>acc+(Tm[i]>b2?b2-a2:0),0):0; // 時間軸では除外した時間の分だけ後ろを前へ詰める
+  const x=keep.map(i=>X[i]-sh(i));
+  const grp=join?keep.map(i=>exR.reduce((n,[a2,b2])=>n+(Tm[i]>b2?1:0),0)):null; // つなぎ目をまたいで平滑化しない
   const temp=s.cols[s.x]?keep.map(i=>s.cols[s.x][i]):null;
   const rx=temp||x; // 基準温度の検索は温度列で行う
   const ext={};qsOf(s,o.view).filter(k=>k.startsWith('c:')).forEach(k=>{const j=s.names.indexOf(k.slice(2));if(j>=0)ext[k]=keep.map(i=>s.cols[j][i])});
   let tg=T?keep.map(i=>T[i]):null,dta=D?keep.map(i=>D[i]):null,dtg=null;
-  const exR=exRanges(s.excl);let tempD=temp;
-  if(exR.length&&s.t>=0){ // 除外する時間：その区間の値を空にして、線を途切れさせる（計算からも外れる）
-    const Tm=s.cols[s.t],out=keep.map(i=>exR.some(([a2,b2])=>Tm[i]>=a2&&Tm[i]<=b2));const blank=a=>a&&a.map((v,k)=>out[k]?NaN:v);
+  let tempD=temp;
+  if(exR.length&&Tm&&!join){ // 除外する時間：その区間の値を空にして、線を途切れさせる（計算からも外れる）
+    const out=keep.map(i=>exR.some(([a2,b2])=>Tm[i]>=a2&&Tm[i]<=b2));const blank=a=>a&&a.map((v,k)=>out[k]?NaN:v);
     tg=blank(tg);dta=blank(dta);tempD=blank(temp);for(const k in ext)ext[k]=blank(ext[k])}
   let raw=tg;
   if(tg&&!all&&o.prs&&isFinite(o.pra)&&isFinite(o.prb)&&o.prb>o.pra){const lo=o.pra,hi=o.prb;let ps=null;
@@ -430,11 +436,11 @@ function proc(s,o,idx){
         return (2*u3-3*u2+1)*L.v+(u3-2*u2+u)*d*L.k+(-2*u3+3*u2)*Rr.v+(u3-u2)*d*Rr.k});
         const e=5;ps=ps.map((v,i)=>{const t=rx[i];if(t>lo-e&&t<=lo){const w=(t-lo+e)/e;return tg[i]+(L.v+L.k*(t-lo)-tg[i])*w}if(t>=hi&&t<hi+e){const w=(hi+e-t)/e;return tg[i]+(Rr.v+Rr.k*(t-hi)-tg[i])*w}return v})}}
     else{ // 平滑化：範囲内を強く平滑化（端は 5 ℃かけてなめらかにつなぐ）
-      const S2=smooth(x,tg,o.prw),e=5;
+      const S2=smooth(x,tg,o.prw,grp),e=5;
       ps=tg.map((v,i)=>{const t=rx[i];if(!isFinite(t)||!isFinite(S2[i]))return v;const w=t<lo-e||t>hi+e?0:t<lo?(t-lo+e)/e:t>hi?(hi+e-t)/e:1;return v+(S2[i]-v)*w})}
     if(ps){tg=ps;if(o.prc)raw=ps}}
   const pct=tgPct(s);
-  if(tg&&o.nc&&o.tsm>=3)tg=smooth(x,tg,o.tsm); // 表示用の TG だけ平滑化（塩基量などの計算は元データ）
+  if(tg&&o.nc&&o.tsm>=3)tg=smooth(x,tg,o.tsm,grp); // 表示用の TG だけ平滑化（塩基量などの計算は元データ）
   if(tg){ // % と mg が混ざっても同じ物差しになるよう、質量に直してから比べる
     const M_=v=>massAt(s,v),W0=Weff(s);
     if(o.tgmode==='pct0'){const w0=M_(tg.find(isFinite));tg=tg.map(v=>M_(v)/w0*100)}
@@ -442,11 +448,11 @@ function proc(s,o,idx){
     else if(o.tgmode==='zero0'){const m0=M_(tg.find(isFinite));tg=tg.map(v=>(M_(v)-m0)/W0*100)} // 仕込み重量に対する %
     else if(o.tgmode==='zeroT'){const m0=M_(interp(rx,tg,o.tref));tg=tg.map(v=>(M_(v)-m0)/W0*100)}
     const src=o.dtgu==='mol'?raw.map(v=>massAt(s,v)):tg;
-    dtg=lpq(x,src,o.nc?Math.max(5,o.gsm):5).der; // 窓の中で 2 次式を当てはめた傾き = 微分
+    dtg=lpq(x,src,o.nc?Math.max(5,o.gsm):5,grp).der; // 窓の中で 2 次式を当てはめた傾き = 微分
     if(o.dtgu==='neg')dtg=dtg.map(v=>-v);
     else if(o.dtgu==='mol'){const mb=basisMass(s,o);dtg=dtg.map(v=>-v/o.M*1e6/mb)} // mg/X → µmol g⁻¹ X⁻¹
   }
-  if(dta){dta=o.nc?smooth(x,dta,o.dsm):dta;if(o.dinv)dta=dta.map(v=>-v);
+  if(dta){dta=o.nc?smooth(x,dta,o.dsm,grp):dta;if(o.dinv)dta=dta.map(v=>-v);
     if(o.dbase){ // 表示範囲の両端（各 10 点平均）を結ぶ直線を差し引く
       const lo=isFinite(o.xmin)?o.xmin:-Infinity,hi=isFinite(o.xmax)?o.xmax:Infinity;
       const id=[];x.forEach((v,i)=>{if(v>=lo&&v<=hi&&isFinite(dta[i]))id.push(i)});
@@ -812,7 +818,7 @@ $('bcopy').onclick=()=>{const t=['試料名\tTG(T1)\tTG(T2)\t減少量\t減少�
   navigator.clipboard?.writeText(t).then(()=>toast('ok','結果をコピーした','Excel に貼り付けできる'),()=>toast('err','コピーできなかった',''))};
 
 /* ---------- inputs & persistence ---------- */
-const keys=['lqtg','lqdtg','lqdta','multi','mgap','chem','cmode','mk','mkn','tst','b1','b2','bhi','basis','gsm','enc','grid','exo','maxpt','tref','dsm','doff','dinv','mm','nc','tsm','prs','prm','pra','prb','prw','prc','ldta','fs','t1','t2','ew','eh','ltemp'];
+const keys=['lqtg','lqdtg','lqdta','multi','mgap','chem','cmode','mk','mkn','tst','b1','b2','bhi','basis','gsm','enc','grid','exo','maxpt','tref','dsm','doff','dinv','mm','exj','nc','tsm','prs','prm','pra','prb','prw','prc','ldta','fs','t1','t2','ew','eh','ltemp'];
 const vkeys=['xq','yv','yrng','dtgu','xmin','xmax','tgmode','dbase','lx','ltg','ldtg']; // 図ごとに別々に持つ設定
 const VDEF={tpd:{lay:'stack',xq:'temp',yv:'tg,dtg,dta',yrng:'{}',dtgu:'mol',xmin:'',xmax:'',tgmode:'pct0',dbase:false,lx:'Temperature / °C',ltg:'Weight / %',ldtg:'CO<sub>2</sub> desorption rate / µmol g<sup>−1</sup> °C<sup>−1</sup>'},
   all:{lay:'stack',xq:'time',yv:'tg,dta,temp',yrng:'{}',dtgu:'raw',xmin:'',xmax:'',tgmode:'zero0',dbase:false,lx:'Time / min',ltg:'Weight change / %',ldtg:'DTG / % min<sup>−1</sup>'}};
