@@ -186,7 +186,7 @@ dialog img{max-width:100%;display:block;margin:10px 0;background:#fff}
 <section class="pan full">
   <div class="tools"><h2 style="margin:0">試料と列の割り当て</h2><span class="sp"></span><button class="ghost" id="bclear">全削除</button></div>
   <div class="scroll"><table class="stack" id="tS">
-    <thead><tr><th>表示</th><th>描く量</th><th>色</th><th>試料名</th><th>凡例</th><th>区間</th><th>温度列</th><th>時間列</th><th>TG 列</th><th>TG の単位</th><th>DTA 列</th><th>試料重量 / mg</th><th>点数</th><th></th></tr></thead>
+    <thead><tr><th>表示</th><th>描く量</th><th>色</th><th>試料名</th><th>凡例</th><th>除外する時間 / min</th><th>区間</th><th>温度列</th><th>時間列</th><th>TG 列</th><th>TG の単位</th><th>DTA 列</th><th>試料重量 / mg</th><th>点数</th><th></th></tr></thead>
     <tbody></tbody></table></div>
 </section>
 
@@ -362,6 +362,8 @@ function opt(){
 lx:$('lx').value,ltg:$('ltg').value,ldta:$('ldta').value,ldtg:$('ldtg').value,fs:toNum($('fs').value)||16,
     t1:toNum($('t1').value),t2:toNum($('t2').value),tst:toNum($('tst').value),bhi:toNum($('bhi').value),view:VIEW,ltemp:$('ltemp').value};
 }
+// 「140-220, 300-310」のような文字を [[140,220],[300,310]] に（全角・〜 も可）
+const exRanges=str=>String(str||'').replace(/[０-９．]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)).split(/[,、;\s]+/).map(r=>{const m=r.match(/^(-?[\d.]+)\s*[-~〜－ー]\s*(-?[\d.]+)$/);return m?[+m[1],+m[2]].sort((a,b)=>a-b):null}).filter(Boolean);
 const tOn=(s,v)=>s.tshow?!!s.tshow[v]:v==='all'; // 旧版の温度グラフ設定（移行用）
 /* 試料ごとに描く量（図ごとに別）。TG・DTG・DTA・温度・割り当てていない列 */
 const QORD=['tg','dtg','dta'];
@@ -413,7 +415,12 @@ function proc(s,o,idx){
   const temp=s.cols[s.x]?keep.map(i=>s.cols[s.x][i]):null;
   const rx=temp||x; // 基準温度の検索は温度列で行う
   const ext={};qsOf(s,o.view).filter(k=>k.startsWith('c:')).forEach(k=>{const j=s.names.indexOf(k.slice(2));if(j>=0)ext[k]=keep.map(i=>s.cols[j][i])});
-  let tg=T?keep.map(i=>T[i]):null,dta=D?keep.map(i=>D[i]):null,dtg=null;let raw=tg;
+  let tg=T?keep.map(i=>T[i]):null,dta=D?keep.map(i=>D[i]):null,dtg=null;
+  const exR=exRanges(s.excl);let tempD=temp;
+  if(exR.length&&s.t>=0){ // 除外する時間：その区間の値を空にして、線を途切れさせる（計算からも外れる）
+    const Tm=s.cols[s.t],out=keep.map(i=>exR.some(([a2,b2])=>Tm[i]>=a2&&Tm[i]<=b2));const blank=a=>a&&a.map((v,k)=>out[k]?NaN:v);
+    tg=blank(tg);dta=blank(dta);tempD=blank(temp);for(const k in ext)ext[k]=blank(ext[k])}
+  let raw=tg;
   if(tg&&!all&&o.prs&&isFinite(o.pra)&&isFinite(o.prb)&&o.prb>o.pra){const lo=o.pra,hi=o.prb;let ps=null;
     if(o.prm==='bridge'){ // なだらかにつなぐ：範囲の外側 20 ℃ の傾きと値から 3 次曲線（エルミート補間）で結び、範囲内のデータは使わない
       const fit=(a,b,at)=>{let n=0,sx=0,sy=0,sxx=0,sxy=0;rx.forEach((t,i)=>{if(t>=a&&t<=b&&isFinite(tg[i])){const u=t-at;n++;sx+=u;sy+=tg[i];sxx+=u*u;sxy+=u*tg[i]}});
@@ -446,7 +453,7 @@ function proc(s,o,idx){
       if(id.length>20){const av=ix=>ix.reduce((p,i)=>[p[0]+x[i],p[1]+dta[i]],[0,0]).map(v=>v/ix.length);
         const [x1,y1]=av(id.slice(0,10)),[x2,y2]=av(id.slice(-10));const k=(y2-y1)/((x2-x1)||1);dta=dta.map((v,i)=>v-(y1+k*(x[i]-x1)))}}
     if(o.doff)dta=dta.map(v=>v+o.doff*idx)}
-  return {x,tg,dta,dtg,raw,pct,temp,...ext};
+  return {x,tg,dta,dtg,raw,pct,temp:tempD,...ext};
 }
 function inRange(p,o){
   const lo=isFinite(o.xmin)?o.xmin:-Infinity,hi=isFinite(o.xmax)?o.xmax:Infinity;
@@ -591,6 +598,7 @@ function renderTable(){
     <td><input type="color" data-k="color" value="${esc(s.color)}" aria-label="色"></td>
     <td><input type="text" data-k="name" value="${esc(s.name)}" aria-label="試料名">${s.meta?`<br><small style="color:var(--sub)">${esc(s.meta)}</small>`:''}</td>
     <td><input type="text" data-k="leg" value="${esc(s.leg||'')}" placeholder="${esc(s.name)}" aria-label="凡例の文言"></td>
+    <td><input type="text" data-k="excl" value="${esc(s.excl||'')}" placeholder="${s.t>=0?'例: 140-220':'時間列なし'}"${s.t>=0?'':' disabled'} aria-label="除外する時間 min"></td>
     <td>${s.segs.length?`<select data-k="seg"><option value="-1"${s.seg<0?' selected':''}>全体</option>${s.segs.map((g,j)=>`<option value="${j}"${j===s.seg?' selected':''}>${esc(g.label)}</option>`).join('')}</select>`:'全体'}</td>
     <td><select data-k="x">${opts(s.names,s.x)}</select></td>
     <td><select data-k="t">${opts(s.names,s.t,1)}</select></td>
@@ -601,11 +609,11 @@ function renderTable(){
     <td><input type="text" inputmode="decimal" data-k="w" step="any" value="${isFinite(s.w)?s.w:''}" placeholder="未入力" aria-label="試料重量 mg"></td>
     <td class="n">${(s.cols[0]||[]).length.toLocaleString()}</td>
     <td><button class="ghost" data-del="${i}" aria-label="削除">削除</button></td></tr>`).join('')
-    :'<tr><td colspan="14">まだ試料がない。左上からファイルを読み込む。</td></tr>';
+    :'<tr><td colspan="15">まだ試料がない。左上からファイルを読み込む。</td></tr>';
   renderY();
 }
 $('tS').addEventListener('input',e=>{const t=e.target,tr=t.closest('tr[data-i]');if(!tr)return;const s=S[+tr.dataset.i],k=t.dataset.k;
-  if(k==='show'){s.show=t.checked;renderYR()}else if(k==='q'){const a=qsOf(s,VIEW),q=t.dataset.q;s.qs[VIEW]=t.checked?[...new Set(a.concat(q))]:a.filter(x=>x!==q);renderY()}else if(k==='name'||k==='color'||k==='leg')s[k]=t.value;else if(k==='w')s.w=toNum(t.value);else if(k==='tgu')s.tgu=t.value;else{s[k]=+t.value;renderY();if(k==='tg')renderTable()}draw()});
+  if(k==='show'){s.show=t.checked;renderYR()}else if(k==='q'){const a=qsOf(s,VIEW),q=t.dataset.q;s.qs[VIEW]=t.checked?[...new Set(a.concat(q))]:a.filter(x=>x!==q);renderY()}else if(k==='name'||k==='color'||k==='leg'||k==='excl')s[k]=t.value;else if(k==='w')s.w=toNum(t.value);else if(k==='tgu')s.tgu=t.value;else{s[k]=+t.value;renderY();if(k==='tg')renderTable()}draw()});
 $('tS').addEventListener('change',e=>{if(e.target.dataset.k==='w')renderTable()}); // 重量を入れ終えたら単位の自動判定を更新
 $('tS').addEventListener('click',e=>{const b=e.target.closest('[data-del]');if(!b)return;S.splice(+b.dataset.del,1);renderTable();draw()});
 $('bclear').onclick=()=>{S=[];renderTable();draw()};
